@@ -1,0 +1,34 @@
+# seedmix
+
+One small package that mixes the user's own randomness (mouse, touch,
+keystroke timings) with the OS's into every key the group's products
+make. Planned with lplan (`deps/lplan`, a git submodule). Seeded
+2026-12-03 from superplan's P025/D019, which became P001/D001 here.
+
+## Validate before committing
+
+```bash
+./deps/lplan/bin/plan validate ./plan
+./deps/lplan/bin/plan generate-index ./plan
+go test ./... && go test -tags seedmix_brokenrand . && (cd agetest && go test ./...)
+```
+
+`plan/INDEX.md` is generated; don't hand-edit it.
+
+## Core discipline
+
+The user's rules (superplan P025):
+- **Never OS randomness alone, never user input alone.** `Derive` must
+  keep refusing to run without a pool or a device seed.
+- **No way to swap the random source at run time.** Only the
+  `seedmix_brokenrand` build tag replaces it, for tests.
+- **Standard library only in the core.** No third-party crypto, ever.
+  `term/` may use `golang.org/x/term`; age is only in the separate
+  `agetest` module.
+- **No parameters, entropy or attributes from outside parties.** The
+  only inputs are the OS, the user and the device seed.
+- **Raw events are never kept or logged.** Hash them as they arrive,
+  and wipe what was used.
+- **Changing the construction changes every product's keys.** Bump the
+  `seedmix-v1` labels, keep the known-answer test in step with D001,
+  and say so in the plan.
