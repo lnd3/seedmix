@@ -14,13 +14,13 @@ the key constructors and both collectors.
 
 ## Blocked
 
-The products can't import it until the user pushes and tags v0.1.0.
+No product should import it until A002's findings 1-4 are fixed and v0.1.0 is tagged.
 
 ---
 
 ## Next
 
-1. The user reviews and pushes; [[A002]], an independent review, before
-   the first product ships with it
+1. Fix [[A002]]'s findings 1-4 (important) before any product adopts
+   seedmix; 5-8 after. Pushed 2026-12-03, not yet tagged
 2. A person tries `term.Collect` and `collector.js` (a real terminal, a
    browser, a phone)
