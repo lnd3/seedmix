@@ -1,63 +1,116 @@
 // seedmix browser collector (superplan D019). It only collects: the hashing
-// and the decisions happen in the local backend (Go: Pool.AddBrowserEvents,
-// then Pool.Ready and Pool.Sum).
+// and the decisions happen in the local backend (Go: CheckBrowserRequest,
+// Pool.AddBrowserEvents, then Pool.Ready and Pool.Sum).
 //
-//   const events = await seedmix.collect(box, { onProgress: p => bar.value = p });
-//   await fetch("/api/seedmix", { method: "POST", headers: { "Content-Type": "application/json" },
-//                                 body: JSON.stringify(events) });
-//   seedmix.wipe(events);
+//   const done = await seedmix.collect(box, {
+//     send: batch => fetch("/api/seedmix", {
+//       method: "POST",
+//       headers: { "Content-Type": "application/json", "X-Session": token },
+//       body: JSON.stringify(batch),
+//     }),
+//     onProgress: p => bar.value = p,
+//     signal: controller.signal,   // optional: controller.abort() cancels
+//   });
 //
-// The minimums match the Go side, so the backend's Ready() normally agrees;
-// if it answers "too regular" or "not enough", call collect again and post
-// the new events into the same Pool.
+// Events go to the backend in small batches while the user moves (every
+// 250 ms): the backend times each batch on arrival, so the two seconds of
+// movement are measured on its own clock too. Each batch is wiped once
+// sent. When collect resolves, ask the backend for Ready(); on "too
+// regular" or "not enough", call collect again: the new events go into the
+// same Pool. A rejected promise means it was cancelled or a send failed.
 (function (global) {
   "use strict";
 
   const MIN_EVENTS = 256;
-  const MIN_SPAN_US = 2e6;
+  const MIN_SPAN_US = 2.5e6; // a little over the backend's 2 s, for the batching
   const MIN_PATH = 2000;
+  const MAX_STEP = 150;      // as the backend: one jump isn't a long path
+  const SEND_EVERY_MS = 250;
+
+  function wipe(events) {
+    for (let i = 0; i < events.length; i++) events[i] = null;
+    events.length = 0;
+  }
 
   function collect(box, opts) {
     opts = opts || {};
-    return new Promise(function (resolve) {
-      const events = [];
-      let path = 0, firstT = null, lastT = 0, prev = null;
+    if (typeof opts.send !== "function") throw new Error("seedmix.collect needs opts.send");
+    return new Promise(function (resolve, reject) {
+      let batch = [];
+      let count = 0, path = 0, firstT = null, lastT = 0, prev = null;
+      let sending = Promise.resolve();
+      let finished = false;
+      let timer = null;
 
       function progress() {
         const span = firstT === null ? 0 : lastT - firstT;
-        return Math.max(0, Math.min(1, events.length / MIN_EVENTS, span / MIN_SPAN_US, path / MIN_PATH));
+        return Math.max(0, Math.min(1, count / MIN_EVENTS, span / MIN_SPAN_US, path / MIN_PATH));
       }
+
+      function flush() {
+        if (!batch.length) return sending;
+        const out = batch;
+        batch = [];
+        sending = sending.then(function () {
+          const body = out.slice();
+          wipe(out);
+          return Promise.resolve(opts.send(body)).then(function (res) {
+            wipe(body);
+            if (res && res.ok === false) throw new Error("seedmix: the backend refused the events");
+          });
+        });
+        return sending;
+      }
+
+      function stop() {
+        finished = true;
+        clearInterval(timer);
+        box.removeEventListener("pointermove", onMove);
+        if (opts.signal) opts.signal.removeEventListener("abort", onAbort);
+      }
+
+      function fail(err) {
+        if (finished) return;
+        stop();
+        wipe(batch);
+        reject(err);
+      }
+
+      function onAbort() { fail(new Error("seedmix: cancelled")); }
 
       function add(e) {
         const r = box.getBoundingClientRect();
         const x = Math.round(e.clientX - r.left), y = Math.round(e.clientY - r.top);
         const t = Math.round((e.timeStamp || performance.now()) * 1000);
-        if (prev) path += Math.hypot(x - prev[0], y - prev[1]);
+        if (prev) path += Math.min(MAX_STEP, Math.hypot(x - prev[0], y - prev[1]));
         if (firstT === null) firstT = t;
         lastT = t;
         prev = [x, y];
-        events.push([x, y, t]);
+        batch.push([x, y, t]);
+        count++;
       }
 
       function onMove(e) {
+        if (finished) return;
         const list = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
         if (list.length) list.forEach(add); else add(e);
         const p = progress();
         if (opts.onProgress) opts.onProgress(p);
         if (p >= 1) {
-          box.removeEventListener("pointermove", onMove);
-          resolve(events);
+          stop();
+          prev = null;
+          flush().then(function () { resolve(true); }, function (err) { wipe(batch); reject(err); });
         }
       }
 
+      if (opts.signal) {
+        if (opts.signal.aborted) return onAbort();
+        opts.signal.addEventListener("abort", onAbort);
+      }
+      timer = setInterval(function () { flush().catch(fail); }, SEND_EVERY_MS);
       box.style.touchAction = "none"; // touch moves the pointer, not the page
       box.addEventListener("pointermove", onMove);
     });
-  }
-
-  function wipe(events) {
-    for (let i = 0; i < events.length; i++) events[i] = null;
-    events.length = 0;
   }
 
   global.seedmix = { collect: collect, wipe: wipe };

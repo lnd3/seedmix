@@ -13,11 +13,11 @@ import (
 
 // Each key is built from Derive's bytes with a seed-based constructor:
 // since Go 1.26, GenerateKey ignores a random reader it's given (D019
-// rule 4). pool and d are as for Derive.
+// rule 4). in and d are as for Derive.
 
 // Ed25519 makes an Ed25519 key.
-func Ed25519(purpose string, pool []byte, d *DeviceSeed) (ed25519.PrivateKey, error) {
-	b, err := Derive(purpose, ed25519.SeedSize, pool, d)
+func Ed25519(purpose string, in *Input, d *DeviceSeed) (ed25519.PrivateKey, error) {
+	b, err := Derive(purpose, ed25519.SeedSize, in, d)
 	if err != nil {
 		return nil, err
 	}
@@ -26,8 +26,8 @@ func Ed25519(purpose string, pool []byte, d *DeviceSeed) (ed25519.PrivateKey, er
 }
 
 // X25519 makes an X25519 key.
-func X25519(purpose string, pool []byte, d *DeviceSeed) (*ecdh.PrivateKey, error) {
-	b, err := Derive(purpose, 32, pool, d)
+func X25519(purpose string, in *Input, d *DeviceSeed) (*ecdh.PrivateKey, error) {
+	b, err := Derive(purpose, 32, in, d)
 	if err != nil {
 		return nil, err
 	}
@@ -37,13 +37,13 @@ func X25519(purpose string, pool []byte, d *DeviceSeed) (*ecdh.PrivateKey, error
 
 // P256 makes an ECDSA P-256 key. A value outside the curve's range (about
 // one in 2^32) is drawn again.
-func P256(purpose string, pool []byte, d *DeviceSeed) (*ecdsa.PrivateKey, error) {
+func P256(purpose string, in *Input, d *DeviceSeed) (*ecdsa.PrivateKey, error) {
 	for i := 0; i < 8; i++ {
 		p := purpose
 		if i > 0 {
 			p = purpose + "#" + strconv.Itoa(i)
 		}
-		b, err := Derive(p, 32, pool, d)
+		b, err := Derive(p, 32, in, d)
 		if err != nil {
 			return nil, err
 		}
@@ -57,8 +57,8 @@ func P256(purpose string, pool []byte, d *DeviceSeed) (*ecdsa.PrivateKey, error)
 }
 
 // MLKEM768 makes an ML-KEM-768 decapsulation key.
-func MLKEM768(purpose string, pool []byte, d *DeviceSeed) (*mlkem.DecapsulationKey768, error) {
-	b, err := Derive(purpose, mlkem.SeedSize, pool, d)
+func MLKEM768(purpose string, in *Input, d *DeviceSeed) (*mlkem.DecapsulationKey768, error) {
+	b, err := Derive(purpose, mlkem.SeedSize, in, d)
 	if err != nil {
 		return nil, err
 	}
@@ -72,8 +72,8 @@ var secp256k1N, _ = new(big.Int).SetString("FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAE
 // Secp256k1 returns a 32-byte secp256k1 private key (persona, nostr): 40
 // bytes reduced mod n−1, plus 1, so it's never zero and the bias is
 // negligible. Build the key with btcec.PrivKeyFromBytes.
-func Secp256k1(purpose string, pool []byte, d *DeviceSeed) ([]byte, error) {
-	b, err := Derive(purpose, 40, pool, d)
+func Secp256k1(purpose string, in *Input, d *DeviceSeed) ([]byte, error) {
+	b, err := Derive(purpose, 40, in, d)
 	if err != nil {
 		return nil, err
 	}
@@ -89,19 +89,19 @@ func Secp256k1(purpose string, pool []byte, d *DeviceSeed) ([]byte, error) {
 
 // AgeX25519 returns an age X25519 identity ("AGE-SECRET-KEY-1…") for
 // age.ParseX25519Identity. age has no public from-bytes constructor.
-func AgeX25519(purpose string, pool []byte, d *DeviceSeed) (string, error) {
-	return ageIdentity("AGE-SECRET-KEY-", purpose, pool, d)
+func AgeX25519(purpose string, in *Input, d *DeviceSeed) (string, error) {
+	return ageIdentity("AGE-SECRET-KEY-", purpose, in, d)
 }
 
 // AgeHybrid returns an age ML-KEM-768 + X25519 identity
 // ("AGE-SECRET-KEY-PQ-1…") for age.ParseHybridIdentity (age v1.3+). Its
 // secret is a 32-byte seed.
-func AgeHybrid(purpose string, pool []byte, d *DeviceSeed) (string, error) {
-	return ageIdentity("AGE-SECRET-KEY-PQ-", purpose, pool, d)
+func AgeHybrid(purpose string, in *Input, d *DeviceSeed) (string, error) {
+	return ageIdentity("AGE-SECRET-KEY-PQ-", purpose, in, d)
 }
 
-func ageIdentity(hrp, purpose string, pool []byte, d *DeviceSeed) (string, error) {
-	b, err := Derive(purpose, 32, pool, d)
+func ageIdentity(hrp, purpose string, in *Input, d *DeviceSeed) (string, error) {
+	b, err := Derive(purpose, 32, in, d)
 	if err != nil {
 		return "", err
 	}

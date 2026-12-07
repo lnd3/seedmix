@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"sync"
 )
 
 // SeedSize is the size of a device seed.
@@ -15,28 +16,46 @@ const SeedSize = 64
 // encrypted, by the product with its other secrets. Every Derive with it
 // advances it (a counter, and a ratchet so a seed stolen later can't
 // recompute earlier keys), so the product must save it again before using
-// the key it got.
+// the key it got. A zero DeviceSeed, a wiped one, or a stored one of all
+// zeros is refused.
 type DeviceSeed struct {
+	mu      sync.Mutex
 	seed    [SeedSize]byte
 	counter uint64
+	ok      bool
 }
+
+// ErrNoSeed means the DeviceSeed was wiped, or wasn't made by NewDeviceSeed
+// or UnmarshalBinary.
+var ErrNoSeed = errors.New("seedmix: the device seed is missing or wiped")
+
+// ErrReplacedRandom means something in the program replaced
+// crypto/rand.Reader. seedmix won't use it: a replaced source is exactly
+// the manipulated entropy it exists to prevent.
+var ErrReplacedRandom = errors.New("seedmix: crypto/rand.Reader was replaced; refusing to use it")
 
 const seedMagic = "seedmix-v1 device seed\x00"
 
-// NewDeviceSeed makes a device seed from a finished Pool's sum and fresh OS
+// NewDeviceSeed makes a device seed from the user's input and fresh OS
 // randomness.
-func NewDeviceSeed(pool []byte) (*DeviceSeed, error) {
-	if len(pool) != PoolSize {
-		return nil, errors.New("seedmix: a device seed needs the user's input (a Pool sum)")
+func NewDeviceSeed(in *Input) (*DeviceSeed, error) {
+	var pool [PoolSize]byte
+	if err := in.get(&pool); err != nil {
+		return nil, err
 	}
+	defer clear(pool[:])
 	os := make([]byte, 64)
-	osRandom(os)
 	defer Wipe(os)
-	b, err := hkdf.Key(sha512.New, concat(os, pool), []byte("seedmix-v1 device seed"), "", SeedSize)
+	if err := osRandom(os); err != nil {
+		return nil, err
+	}
+	ikm := concat(os, pool[:])
+	defer Wipe(ikm)
+	b, err := hkdf.Key(sha512.New, ikm, []byte("seedmix-v1 device seed"), "", SeedSize)
 	if err != nil {
 		return nil, err
 	}
-	d := &DeviceSeed{}
+	d := &DeviceSeed{ok: true}
 	copy(d.seed[:], b)
 	Wipe(b)
 	return d, nil
@@ -45,6 +64,11 @@ func NewDeviceSeed(pool []byte) (*DeviceSeed, error) {
 // MarshalBinary returns the seed to store. Encrypt it as the product's
 // other secrets are.
 func (d *DeviceSeed) MarshalBinary() ([]byte, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if !d.ok {
+		return nil, ErrNoSeed
+	}
 	out := make([]byte, 0, len(seedMagic)+SeedSize+8)
 	out = append(out, seedMagic...)
 	out = append(out, d.seed[:]...)
@@ -52,23 +76,46 @@ func (d *DeviceSeed) MarshalBinary() ([]byte, error) {
 	return out, nil
 }
 
-// UnmarshalBinary reads a stored seed.
+// UnmarshalBinary reads a stored seed. A seed of all zeros (a wiped or
+// blank store) is refused.
 func (d *DeviceSeed) UnmarshalBinary(b []byte) error {
 	if len(b) != len(seedMagic)+SeedSize+8 || string(b[:len(seedMagic)]) != seedMagic {
 		return errors.New("seedmix: not a device seed")
 	}
-	copy(d.seed[:], b[len(seedMagic):])
+	s := b[len(seedMagic) : len(seedMagic)+SeedSize]
+	if allZero(s) {
+		return errors.New("seedmix: the stored device seed is all zeros")
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	copy(d.seed[:], s)
 	d.counter = binary.BigEndian.Uint64(b[len(seedMagic)+SeedSize:])
+	d.ok = true
 	return nil
 }
 
 // Counter is how many keys have been derived with this seed.
-func (d *DeviceSeed) Counter() uint64 { return d.counter }
+func (d *DeviceSeed) Counter() uint64 {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.counter
+}
 
-// Wipe zeroes the seed in memory.
+// Wipe zeroes the seed in memory. It can't be used afterwards.
 func (d *DeviceSeed) Wipe() {
-	Wipe(d.seed[:])
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	clear(d.seed[:])
 	d.counter = 0
+	d.ok = false
+}
+
+// usable reports whether d can be used; d.mu must be held.
+func (d *DeviceSeed) usable() error {
+	if !d.ok || allZero(d.seed[:]) {
+		return ErrNoSeed
+	}
+	return nil
 }
 
 // MaxDerive is the most Derive returns at once (HKDF-SHA-512's limit).
@@ -77,38 +124,55 @@ const MaxDerive = 255 * sha512.Size
 // Derive returns n bytes of key material for purpose ("persona/identity",
 // "notevault/device", ...).
 //
-//   - pool: a finished Pool's sum when the user was just asked (long-lived
-//     keys); nil for keys made without asking.
-//   - d: the device seed; nil only before one exists, and then pool is
+//   - in: the user's input when they were just asked (long-lived keys);
+//     nil for keys made without asking.
+//   - d: the device seed; nil only before one exists, and then in is
 //     required.
 //
 // Fresh OS randomness is always mixed in too. With d, Derive also advances
-// d (and refreshes it with pool when given): save d before using the key.
-func Derive(purpose string, n int, pool []byte, d *DeviceSeed) ([]byte, error) {
+// d (and refreshes it with in when given): save d before using the key.
+// Derive refuses a wiped Input or DeviceSeed, and a replaced
+// crypto/rand.Reader.
+func Derive(purpose string, n int, in *Input, d *DeviceSeed) ([]byte, error) {
 	if purpose == "" || len(purpose) > 0xffff {
 		return nil, errors.New("seedmix: a purpose is required")
 	}
 	if n < 1 || n > MaxDerive {
 		return nil, fmt.Errorf("seedmix: can't derive %d bytes", n)
 	}
-	if pool != nil && len(pool) != PoolSize {
-		return nil, errors.New("seedmix: pool must be a Pool sum")
-	}
-	if pool == nil && d == nil {
+	if in == nil && d == nil {
 		// D019: never OS randomness alone where a user can be asked.
 		return nil, errors.New("seedmix: needs the user's input or a device seed")
 	}
 
+	var pool [PoolSize]byte
+	defer clear(pool[:])
+	if in != nil {
+		if err := in.get(&pool); err != nil {
+			return nil, err
+		}
+	}
+	if d != nil {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		if err := d.usable(); err != nil {
+			return nil, err
+		}
+	}
+
 	os := make([]byte, 64)
-	osRandom(os)
 	defer Wipe(os)
+	if err := osRandom(os); err != nil {
+		return nil, err
+	}
 
 	var zero [64]byte
 	ikm := make([]byte, 0, 64+1+64+1+64)
+	defer func() { Wipe(ikm) }()
 	ikm = append(ikm, os...)
-	if pool != nil {
+	if in != nil {
 		ikm = append(ikm, 1)
-		ikm = append(ikm, pool...)
+		ikm = append(ikm, pool[:]...)
 	} else {
 		ikm = append(ikm, 0)
 		ikm = append(ikm, zero[:]...)
@@ -122,7 +186,6 @@ func Derive(purpose string, n int, pool []byte, d *DeviceSeed) ([]byte, error) {
 		ikm = append(ikm, 0)
 		ikm = append(ikm, zero[:]...)
 	}
-	defer Wipe(ikm)
 
 	// The counter and the clock make every derivation distinct even if the
 	// OS source returned constants and the seed were stolen.
@@ -138,7 +201,11 @@ func Derive(purpose string, n int, pool []byte, d *DeviceSeed) ([]byte, error) {
 		return nil, err
 	}
 	if d != nil {
-		if err := d.advance(pool); err != nil {
+		var p []byte
+		if in != nil {
+			p = pool[:]
+		}
+		if err := d.advance(p); err != nil {
 			Wipe(out)
 			return nil, err
 		}
@@ -147,11 +214,13 @@ func Derive(purpose string, n int, pool []byte, d *DeviceSeed) ([]byte, error) {
 }
 
 // advance ratchets the seed one step, mixing in fresh OS bytes and, when
-// the user was just asked, their new input.
+// the user was just asked, their new input. d.mu must be held.
 func (d *DeviceSeed) advance(pool []byte) error {
 	os := make([]byte, 64)
-	osRandom(os)
 	defer Wipe(os)
+	if err := osRandom(os); err != nil {
+		return err
+	}
 	ikm := concat(d.seed[:], os, pool)
 	defer Wipe(ikm)
 	b, err := hkdf.Key(sha512.New, ikm, []byte("seedmix-v1 ratchet"), "", SeedSize)
@@ -165,11 +234,18 @@ func (d *DeviceSeed) advance(pool []byte) error {
 }
 
 // Refresh mixes new user input into the seed without deriving a key.
-func (d *DeviceSeed) Refresh(pool []byte) error {
-	if len(pool) != PoolSize {
-		return errors.New("seedmix: pool must be a Pool sum")
+func (d *DeviceSeed) Refresh(in *Input) error {
+	var pool [PoolSize]byte
+	if err := in.get(&pool); err != nil {
+		return err
 	}
-	return d.advance(pool)
+	defer clear(pool[:])
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if err := d.usable(); err != nil {
+		return err
+	}
+	return d.advance(pool[:])
 }
 
 func concat(parts ...[]byte) []byte {

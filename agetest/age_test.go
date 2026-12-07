@@ -6,7 +6,9 @@ package agetest
 import (
 	"bytes"
 	"io"
+	mrand "math/rand" // test data only: simulated movement
 	"testing"
+	"time"
 
 	"filippo.io/age"
 	"github.com/lnd3/seedmix"
@@ -56,12 +58,18 @@ func TestAgeParsesAndRoundTrips(t *testing.T) {
 }
 
 func testSeed(t *testing.T) *seedmix.DeviceSeed {
+	// Posted in eight batches 300 ms apart, as the browser collector does:
+	// the Pool also times arrival on its own clock.
 	pp := seedmix.NewPointerPool()
+	r := mrand.New(mrand.NewSource(1))
 	x, y := int64(0), int64(0)
 	for i := int64(0); i < 400; i++ {
-		x += (i*7)%41 - 20
-		y += (i*13)%37 - 18
+		x += int64(r.Intn(41) - 20)
+		y += int64(r.Intn(41) - 20)
 		pp.AddPointer(x, y, i*10_000)
+		if i%50 == 49 {
+			time.Sleep(300 * time.Millisecond)
+		}
 	}
 	sum, err := pp.Sum()
 	if err != nil {

@@ -64,11 +64,13 @@ func TestKnownAnswerMatchesTheDesign(t *testing.T) {
 	defer func() { now = old }()
 
 	pool := bytes.Repeat([]byte{0xAB}, PoolSize)
-	d := &DeviceSeed{counter: 7}
+	in := &Input{ok: true}
+	copy(in.b[:], pool)
+	d := &DeviceSeed{counter: 7, ok: true}
 	copy(d.seed[:], bytes.Repeat([]byte{0xCD}, SeedSize))
 	seedBefore := d.seed
 
-	got, err := Derive("persona/identity", 32, pool, d)
+	got, err := Derive("persona/identity", 32, in, d)
 	if err != nil {
 		t.Fatal(err)
 	}

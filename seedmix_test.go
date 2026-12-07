@@ -5,20 +5,39 @@ import (
 	"crypto/ecdh"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"math"
 	"math/big"
 	mrand "math/rand" // test data only: simulated hand movement
+	"net/http/httptest"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
 
-// fakeClock replaces the clock for one test.
-func fakeClock(t *testing.T, step time.Duration) {
-	t.Helper()
+// stepping is a clock that moves step forward on every call.
+func stepping(step time.Duration) func() time.Time {
+	var mu sync.Mutex
 	cur := time.Unix(1_800_000_000, 0)
-	old := now
-	now = func() time.Time { cur = cur.Add(step); return cur }
-	t.Cleanup(func() { now = old })
+	return func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		cur = cur.Add(step)
+		return cur
+	}
+}
+
+func pointerPool(step time.Duration) *Pool {
+	p := NewPointerPool()
+	p.clock = stepping(step)
+	return p
+}
+
+func keyPool(step time.Duration) *Pool {
+	p := NewKeyPool()
+	p.clock = stepping(step)
+	return p
 }
 
 // wander feeds a hand-like random walk: n events, 10 ms apart.
@@ -32,20 +51,19 @@ func wander(p *Pool, n int, seed int64) {
 	}
 }
 
-func readyPointerPool(t *testing.T, seed int64) []byte {
+func readyPointerPool(t *testing.T, seed int64) *Input {
 	t.Helper()
-	p := NewPointerPool()
+	p := pointerPool(10 * time.Millisecond)
 	wander(p, 400, seed)
-	sum, err := p.Sum()
+	in, err := p.Sum()
 	if err != nil {
 		t.Fatal(err)
 	}
-	return sum
+	return in
 }
 
 func TestPointerMinimums(t *testing.T) {
-	fakeClock(t, time.Millisecond)
-	p := NewPointerPool()
+	p := pointerPool(10 * time.Millisecond)
 	wander(p, 100, 1)
 	if err := p.Ready(); err != ErrNotEnough {
 		t.Fatalf("100 events: %v, want ErrNotEnough", err)
@@ -57,31 +75,21 @@ func TestPointerMinimums(t *testing.T) {
 	if err := p.Ready(); err != nil {
 		t.Fatalf("400 events: %v", err)
 	}
-	sum, err := p.Sum()
-	if err != nil || len(sum) != PoolSize {
-		t.Fatalf("sum: %d bytes, %v", len(sum), err)
+	if _, err := p.Sum(); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := p.Sum(); err != ErrUsed {
 		t.Fatalf("second Sum: %v, want ErrUsed", err)
 	}
-}
-
-func TestPointerRefusesAScriptedLine(t *testing.T) {
-	fakeClock(t, time.Millisecond)
-	p := NewPointerPool()
-	for i := int64(0); i < 400; i++ {
-		p.AddPointer(i*10, i*5, i*10_000) // the same delta every time
-	}
-	if err := p.Ready(); err != ErrTooRegular {
-		t.Fatalf("straight line: %v, want ErrTooRegular", err)
+	if err := p.AddPointer(1, 1, 1); err != ErrUsed {
+		t.Fatalf("AddPointer after Sum: %v", err)
 	}
 }
 
 func TestPointerNeedsTimeAndDistance(t *testing.T) {
-	fakeClock(t, time.Millisecond)
-	p := NewPointerPool()
+	p := pointerPool(10 * time.Millisecond)
 	r := mrand.New(mrand.NewSource(3))
-	for i := int64(0); i < 400; i++ { // fast: all within 0.4 s
+	for i := int64(0); i < 400; i++ { // the events' clock: all within 0.4 s
 		p.AddPointer(int64(r.Intn(400)), int64(r.Intn(400)), i*1000)
 	}
 	if err := p.Ready(); err != ErrNotEnough {
@@ -89,70 +97,239 @@ func TestPointerNeedsTimeAndDistance(t *testing.T) {
 	}
 }
 
-func TestKeyMinimums(t *testing.T) {
-	fakeClock(t, 70*time.Millisecond)
-	p := NewKeyPool()
-	for i := 0; i < 63; i++ {
-		p.AddKey(byte('a' + i%26))
+// Finding 3: synthetic input that met the old minimums. A script that
+// changes its turning direction (a figure eight, a noisy random walk) can
+// still pass; nothing can tell a determined local script from a hand.
+func TestPointerRefusesSyntheticInput(t *testing.T) {
+	r := mrand.New(mrand.NewSource(1))
+	circle := func(period, radius float64, noise bool) func(i int64) (int64, int64) {
+		return func(i int64) (int64, int64) {
+			a := float64(i) * 2 * math.Pi / period
+			x, y := 500+radius*math.Cos(a), 400+radius*math.Sin(a)
+			if noise {
+				x, y = x+r.NormFloat64(), y+r.NormFloat64()
+			}
+			return int64(math.Round(x)), int64(math.Round(y))
+		}
 	}
+	cases := map[string]func(i int64) (int64, int64){
+		"a straight line": func(i int64) (int64, int64) { return i * 10, i * 5 },
+		"a noisy line": func(i int64) (int64, int64) {
+			return i*3 + int64(r.Intn(3)), i*2 + int64(r.Intn(3))
+		},
+		"a zigzag": func(i int64) (int64, int64) {
+			return i * 10, (i % 2) * 10
+		},
+		"back and forth": func(i int64) (int64, int64) {
+			k := i % 200
+			if k > 100 {
+				k = 200 - k
+			}
+			return k * 7, k * 3
+		},
+		"a circle":       circle(200, 300, false),
+		"a slow circle":  circle(2000, 300, false),
+		"a noisy circle": circle(300, 300, true),
+		"a spiral": func(i int64) (int64, int64) {
+			a, rr := float64(i)*2*math.Pi/300, 50+float64(i)/5
+			return int64(math.Round(500 + rr*math.Cos(a))), int64(math.Round(400 + rr*math.Sin(a)))
+		},
+		"a few jumps": func(i int64) (int64, int64) {
+			return 5000 * (i / 100 % 2), i % 3
+		},
+	}
+	for name, f := range cases {
+		p := pointerPool(10 * time.Millisecond)
+		for i := int64(0); i < 3000; i++ {
+			x, y := f(i)
+			p.AddPointer(x, y, i*10_000)
+		}
+		if err := p.Ready(); err == nil {
+			t.Errorf("%s accepted", name)
+		}
+	}
+}
+
+// The checks mustn't refuse a person. A mouse reports every 8 ms; a hand
+// moves with momentum and wanders in direction. Slow or fast, smooth or
+// jittery, it must be accepted within 20 s.
+func TestHandLikeMovementIsAccepted(t *testing.T) {
+	for _, wiggle := range []float64{0.05, 0.1, 0.25, 0.5} {
+		for _, speed := range []float64{2, 4, 8, 16, 30} { // px per event: 250-3750 px/s
+			for seed := int64(0); seed < 20; seed++ {
+				r := mrand.New(mrand.NewSource(seed))
+				p := pointerPool(8 * time.Millisecond)
+				x, y, vx, vy := 500.0, 400.0, 0.0, 0.0
+				heading := r.Float64() * 2 * math.Pi
+				for i := int64(0); i < 2500 && p.Ready() != nil; i++ {
+					heading += r.NormFloat64() * wiggle
+					vx = 0.8*vx + 0.2*speed*math.Cos(heading)
+					vy = 0.8*vy + 0.2*speed*math.Sin(heading)
+					x, y = x+vx, y+vy
+					p.AddPointer(int64(math.Round(x)), int64(math.Round(y)), i*8000)
+				}
+				if err := p.Ready(); err != nil {
+					t.Errorf("wiggle %.2f, %v px/event, seed %d: %v (steps %d, repeats %d, deltas %d, turns %d)",
+						wiggle, speed, seed, err, p.steps, p.repeats, p.deltas.count(), p.turns)
+				}
+			}
+		}
+	}
+}
+
+func TestPointerRefusesOneBatchOfEverything(t *testing.T) {
+	// A whole collection posted at once: the events claim 4 s, but they
+	// arrived within microseconds.
+	p := pointerPool(time.Microsecond)
+	wander(p, 400, 4)
+	if err := p.Ready(); err != ErrNotEnough {
+		t.Fatalf("one batch: %v, want ErrNotEnough", err)
+	}
+}
+
+func typeKeys(p *Pool, s string) {
+	for i := 0; i < len(s); i++ {
+		p.AddKey(s[i])
+	}
+}
+
+func randomTyping(n int, seed int64) string {
+	r := mrand.New(mrand.NewSource(seed))
+	const keys = "abcdefghijklmnopqrstuvwxyz0123456789;,."
+	var sb strings.Builder
+	for i := 0; i < n; i++ {
+		sb.WriteByte(keys[r.Intn(len(keys))])
+	}
+	return sb.String()
+}
+
+func TestKeyMinimums(t *testing.T) {
+	p := keyPool(70 * time.Millisecond)
+	s := randomTyping(64, 1)
+	typeKeys(p, s[:63])
 	if err := p.Ready(); err != ErrNotEnough {
 		t.Fatalf("63 keys: %v", err)
 	}
-	p.AddKey('z')
+	typeKeys(p, s[63:])
 	if err := p.Ready(); err != nil {
-		t.Fatalf("64 keys over 4.4 s: %v", err)
+		t.Fatalf("64 keys over 4.5 s: %v", err)
 	}
 }
 
 func TestKeyRefusesAHeldKey(t *testing.T) {
-	fakeClock(t, 70*time.Millisecond)
-	p := NewKeyPool()
-	for i := 0; i < 80; i++ {
-		p.AddKey('x')
-	}
+	p := keyPool(70 * time.Millisecond)
+	typeKeys(p, strings.Repeat("x", 80))
 	if err := p.Ready(); err != ErrTooRegular {
 		t.Fatalf("held key: %v, want ErrTooRegular", err)
 	}
 	// Varied typing afterwards dilutes it.
-	for i := 0; i < 300; i++ {
-		p.AddKey(byte('a' + i%26))
-	}
+	typeKeys(p, randomTyping(300, 2))
 	if err := p.Ready(); err != nil {
 		t.Fatalf("after varied typing: %v", err)
 	}
 }
 
-func TestBrowserEvents(t *testing.T) {
-	fakeClock(t, time.Millisecond)
-	p := NewPointerPool()
+// Finding 3: keys that met the old minimums.
+func TestKeyRefusesPatterns(t *testing.T) {
+	cases := map[string]string{
+		"ababab":          strings.Repeat("ab", 60),
+		"a held arrow":    strings.Repeat("\x1b[A", 100),
+		"arrows in turn":  strings.Repeat("\x1b[A\x1b[B\x1b[C\x1b[D", 30),
+		"a short cycle":   strings.Repeat("qwerty", 20),
+		"an SS3 arrow":    strings.Repeat("\x1bOA", 100),
+		"Alt+a, held":     strings.Repeat("\x1ba", 100),
+		"a numbered line": strings.Repeat("1234567890", 10),
+	}
+	for name, s := range cases {
+		p := keyPool(70 * time.Millisecond)
+		typeKeys(p, s)
+		if err := p.Ready(); err == nil {
+			t.Errorf("%s accepted", name)
+		}
+	}
+	// An arrow is one key, not three.
+	p := keyPool(70 * time.Millisecond)
+	typeKeys(p, "\x1b[A\x1b[1;5C")
+	if p.n != 2 {
+		t.Fatalf("two escape sequences counted as %d keys", p.n)
+	}
+}
+
+func browserBody(n int, seed int64, start int) string {
 	var sb strings.Builder
 	sb.WriteString("[")
-	r := mrand.New(mrand.NewSource(4))
+	r := mrand.New(mrand.NewSource(seed))
 	x, y := 0, 0
-	for i := 0; i < 400; i++ {
+	for i := 0; i < n; i++ {
 		if i > 0 {
 			sb.WriteString(",")
 		}
 		x += r.Intn(41) - 20
 		y += r.Intn(41) - 20
-		sb.WriteString("[" + itoa(x) + "," + itoa(y) + "," + itoa(i*10_000) + "]")
+		sb.WriteString("[" + strconv.Itoa(x) + "," + strconv.Itoa(y) + "," + strconv.Itoa((start+i)*10_000) + "]")
 	}
 	sb.WriteString("]")
-	if err := p.AddBrowserEvents([]byte(sb.String())); err != nil {
-		t.Fatal(err)
+	return sb.String()
+}
+
+func TestBrowserEvents(t *testing.T) {
+	p := pointerPool(10 * time.Millisecond)
+	for b := 0; b < 8; b++ { // eight posts while the user moves
+		if err := p.AddBrowserEvents([]byte(browserBody(50, int64(b), b*50))); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := p.Ready(); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.AddBrowserEvents([]byte(`{"x":1}`)); err == nil {
-		t.Fatal("malformed events accepted")
+	bad := []string{`{"x":1}`, `[[1,2]]`, `[[1,2,3,4]]`, `[[1,2,"3"]]`}
+	for _, b := range bad {
+		if err := pointerPool(time.Millisecond).AddBrowserEvents([]byte(b)); err == nil {
+			t.Errorf("accepted %s", b)
+		}
+	}
+	if err := keyPool(time.Millisecond).AddBrowserEvents([]byte(`[[1,2,3]]`)); err == nil {
+		t.Error("a key pool accepted pointer events")
+	}
+	if err := pointerPool(time.Millisecond).AddBrowserEvents(make([]byte, MaxBrowserBody+1)); err == nil {
+		t.Error("accepted a post over the size limit")
 	}
 	if !bytes.Contains(CollectorJS, []byte("seedmix")) {
 		t.Fatal("collector.js not embedded")
 	}
 }
 
-func itoa(i int) string { return big.NewInt(int64(i)).String() }
+func TestCheckBrowserRequest(t *testing.T) {
+	req := func(method, ctype string, hdr ...string) error {
+		r := httptest.NewRequest(method, "http://127.0.0.1:8080/api/seedmix", strings.NewReader("[]"))
+		if ctype != "" {
+			r.Header.Set("Content-Type", ctype)
+		}
+		for i := 0; i+1 < len(hdr); i += 2 {
+			r.Header.Set(hdr[i], hdr[i+1])
+		}
+		return CheckBrowserRequest(r)
+	}
+	if err := req("POST", "application/json", "Origin", "http://127.0.0.1:8080", "Sec-Fetch-Site", "same-origin"); err != nil {
+		t.Fatalf("same origin refused: %v", err)
+	}
+	if err := req("POST", "application/json; charset=utf-8"); err != nil {
+		t.Fatalf("no browser headers refused: %v", err)
+	}
+	refused := map[string]error{
+		"GET":             req("GET", "application/json"),
+		"text/plain":      req("POST", "text/plain"),
+		"a form":          req("POST", "application/x-www-form-urlencoded"),
+		"cross-site":      req("POST", "application/json", "Sec-Fetch-Site", "cross-site"),
+		"another origin":  req("POST", "application/json", "Origin", "https://evil.example"),
+		"same host, port": req("POST", "application/json", "Origin", "http://127.0.0.1:9999"),
+	}
+	for name, err := range refused {
+		if err == nil {
+			t.Errorf("%s accepted", name)
+		}
+	}
+}
 
 func TestDeriveNeedsTheUser(t *testing.T) {
 	if _, err := Derive("x", 32, nil, nil); err == nil {
@@ -161,11 +338,55 @@ func TestDeriveNeedsTheUser(t *testing.T) {
 	if _, err := Derive("", 32, readyPointerPool(t, 5), nil); err == nil {
 		t.Fatal("derived without a purpose")
 	}
-	if _, err := Derive("x", 32, []byte("short"), nil); err == nil {
-		t.Fatal("accepted a pool that isn't a Pool sum")
-	}
 	if _, err := Derive("x", MaxDerive+1, readyPointerPool(t, 5), nil); err == nil {
 		t.Fatal("derived more than HKDF allows")
+	}
+}
+
+// Finding 1: a wiped, blank or forged Input or DeviceSeed gave OS-only keys.
+func TestRefusesWipedOrBlankInput(t *testing.T) {
+	in := readyPointerPool(t, 10)
+	d, err := NewDeviceSeed(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.Wipe()
+	if _, err := Derive("x", 32, in, nil); err != ErrNoInput {
+		t.Fatalf("wiped input: %v", err)
+	}
+	if _, err := Derive("x", 32, in, d); err != ErrNoInput {
+		t.Fatalf("wiped input with a seed: %v", err)
+	}
+	if _, err := Derive("x", 32, &Input{}, nil); err != ErrNoInput {
+		t.Fatalf("blank input: %v", err)
+	}
+	if _, err := NewDeviceSeed(&Input{}); err != ErrNoInput {
+		t.Fatalf("seed from blank input: %v", err)
+	}
+	if _, err := NewDeviceSeed(nil); err != ErrNoInput {
+		t.Fatalf("seed from no input: %v", err)
+	}
+	if _, err := Derive("x", 32, nil, &DeviceSeed{}); err != ErrNoSeed {
+		t.Fatalf("blank seed: %v", err)
+	}
+	if _, err := Derive("x", 32, nil, &DeviceSeed{ok: true}); err != ErrNoSeed {
+		t.Fatalf("all-zero seed: %v", err)
+	}
+	stored, _ := d.MarshalBinary()
+	d.Wipe()
+	if _, err := Derive("x", 32, nil, d); err != ErrNoSeed {
+		t.Fatalf("wiped seed: %v", err)
+	}
+	if _, err := d.MarshalBinary(); err == nil {
+		t.Fatal("stored a wiped seed")
+	}
+	clear(stored[len(seedMagic) : len(seedMagic)+SeedSize])
+	var e DeviceSeed
+	if err := e.UnmarshalBinary(stored); err == nil {
+		t.Fatal("loaded an all-zero seed")
+	}
+	if err := e.Refresh(readyPointerPool(t, 11)); err != ErrNoSeed {
+		t.Fatalf("refreshed a blank seed: %v", err)
 	}
 }
 
@@ -174,12 +395,13 @@ func TestDeviceSeedAdvancesAndRoundTrips(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	before := d.seed
+	before, _ := d.MarshalBinary()
 	a, err := Derive("test/a", 32, nil, d)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d.Counter() != 1 || d.seed == before {
+	after, _ := d.MarshalBinary()
+	if d.Counter() != 1 || bytes.Equal(before[:len(before)-8], after[:len(after)-8]) {
 		t.Fatal("the seed didn't ratchet")
 	}
 	b, _ := Derive("test/a", 32, nil, d)
@@ -188,17 +410,21 @@ func TestDeviceSeedAdvancesAndRoundTrips(t *testing.T) {
 	}
 	stored, _ := d.MarshalBinary()
 	var e DeviceSeed
-	if err := e.UnmarshalBinary(stored); err != nil || e != *d {
+	if err := e.UnmarshalBinary(stored); err != nil {
 		t.Fatalf("round trip: %v", err)
+	}
+	again, _ := e.MarshalBinary()
+	if !bytes.Equal(stored, again) {
+		t.Fatal("round trip changed the seed")
 	}
 	if err := e.UnmarshalBinary(stored[1:]); err == nil {
 		t.Fatal("accepted a damaged seed")
 	}
-	if _, err := NewDeviceSeed(nil); err == nil {
-		t.Fatal("made a device seed without the user's input")
+	if err := e.Refresh(readyPointerPool(t, 7)); err != nil {
+		t.Fatal(err)
 	}
-	refreshed := *d
-	if err := refreshed.Refresh(readyPointerPool(t, 7)); err != nil || refreshed.seed == d.seed {
+	refreshed, _ := e.MarshalBinary()
+	if bytes.Equal(refreshed[:len(refreshed)-8], stored[:len(stored)-8]) {
 		t.Fatal("Refresh didn't change the seed")
 	}
 	d.Wipe()
@@ -207,11 +433,44 @@ func TestDeviceSeedAdvancesAndRoundTrips(t *testing.T) {
 	}
 }
 
-func TestKeys(t *testing.T) {
-	pool := readyPointerPool(t, 8)
-	d, _ := NewDeviceSeed(pool)
+// Finding 4: concurrent use (run with -race).
+func TestConcurrentUse(t *testing.T) {
+	d, _ := NewDeviceSeed(readyPointerPool(t, 12))
+	in := readyPointerPool(t, 13)
+	p := pointerPool(10 * time.Millisecond)
+	const n = 16
+	keys := make([][]byte, n)
+	var wg sync.WaitGroup
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			var err error
+			if keys[i], err = Derive("test/concurrent", 32, in, d); err != nil {
+				t.Error(err)
+			}
+			wander(p, 30, int64(i))
+			p.Progress()
+		}()
+	}
+	wg.Wait()
+	if d.Counter() != n {
+		t.Fatalf("counter %d after %d derivations", d.Counter(), n)
+	}
+	seen := map[string]bool{}
+	for _, k := range keys {
+		if seen[string(k)] {
+			t.Fatal("two concurrent derivations gave the same key")
+		}
+		seen[string(k)] = true
+	}
+}
 
-	ed, err := Ed25519("test/ed", pool, d)
+func TestKeys(t *testing.T) {
+	in := readyPointerPool(t, 8)
+	d, _ := NewDeviceSeed(in)
+
+	ed, err := Ed25519("test/ed", in, d)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -247,7 +506,7 @@ func TestKeys(t *testing.T) {
 	if err != nil || len(k) != 32 || n.Sign() <= 0 || n.Cmp(secp256k1N) >= 0 {
 		t.Fatalf("secp256k1 out of range: %v", err)
 	}
-	for _, f := range []func(string, []byte, *DeviceSeed) (string, error){AgeX25519, AgeHybrid} {
+	for _, f := range []func(string, *Input, *DeviceSeed) (string, error){AgeX25519, AgeHybrid} {
 		s, err := f("test/age", nil, d)
 		if err != nil || !strings.HasPrefix(s, "AGE-SECRET-KEY-") || strings.ToUpper(s) != s {
 			t.Fatalf("age identity %q: %v", s, err)

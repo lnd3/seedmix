@@ -10,7 +10,7 @@ make. Planned with lplan (`deps/lplan`, a git submodule). Seeded
 ```bash
 ./deps/lplan/bin/plan validate ./plan
 ./deps/lplan/bin/plan generate-index ./plan
-go test ./... && go test -tags seedmix_brokenrand . && (cd agetest && go test ./...)
+go test -race ./... && go test -tags seedmix_brokenrand . && (cd agetest && go test ./...)
 ```
 
 `plan/INDEX.md` is generated; don't hand-edit it.
@@ -20,8 +20,15 @@ go test ./... && go test -tags seedmix_brokenrand . && (cd agetest && go test ./
 The user's rules (superplan P025):
 - **Never OS randomness alone, never user input alone.** `Derive` must
   keep refusing to run without a pool or a device seed.
-- **No way to swap the random source at run time.** Only the
-  `seedmix_brokenrand` build tag replaces it, for tests.
+- **Only Go's own OS source.** Any package can replace
+  `crypto/rand.Reader`; `osRandom` refuses anything but Go's default and
+  reads from the value it checked. Only the `seedmix_brokenrand` build
+  tag replaces it, and that panics outside a test binary.
+- **Never fall back to OS-only.** A wiped or blank `Input` or
+  `DeviceSeed` is refused, never treated as "no input".
+- **The collector checks mustn't refuse a person.** When changing a
+  minimum, keep `TestHandLikeMovementIsAccepted` passing, not just the
+  refusal tests.
 - **Standard library only in the core.** No third-party crypto, ever.
   `term/` may use `golang.org/x/term`; age is only in the separate
   `agetest` module.

@@ -66,6 +66,29 @@ rules this sits in.
    exchange is already hybrid. Where we design the protocol ourselves
    (cinder's friend secret), the result is also bound to device-seeded
    keys (rule 4 in P025).
+   - **Erasure.** Go and JavaScript can't promise that no copy of a
+     secret survives in memory (the garbage collector, the SHA-512
+     block buffer, JSON parsing). seedmix clears what it holds; it can't
+     clear what the runtime copied.
+   - **A script on the user's own machine.** The collector checks stop
+     accidents and cheap scripts (lines, zigzags, circles, one long
+     jump, a held key, "ababab"). A script that imitates a wandering
+     hand passes, and that's out of scope by design. The user,
+     2026-12-07: "if a script can fake input, its equally true, it can
+     just replace the final seed anyway and control the entropy 100%.
+     Assuming we are not completely owned/hacked, this will work." The
+     threat seedmix answers is a crippled or manipulated random source,
+     not a compromised machine.
+6. **The OS source is Go's own, or nothing** (review finding 2,
+   2026-12-04). Any package in a program can replace
+   `crypto/rand.Reader`, and `crypto/rand.Read` then reads from the
+   replacement. seedmix takes the Reader once, refuses it unless it is
+   Go's default (`crypto/internal/rand.reader`, a type only the standard
+   library can make), and reads from that same value.
+7. **Blank input is refused** (review finding 1). The user's input is an
+   opaque `Input`, made only by a finished Pool. A wiped or blank Input,
+   a wiped `DeviceSeed`, or a stored seed of all zeros fails, so nothing
+   falls back to OS randomness alone.
 
 ## The mixer
 
@@ -124,18 +147,32 @@ All three hand raw events to the mixer. None of them decides anything.
 
 | Where | Input | Minimum |
 |---|---|---|
-| Browser (the products' local web UIs, bridge on the phone) | `pointermove` and `touchmove`: x, y, and `performance.now()` | 256 events over at least 2 s and 2000 px of path, with no more than 25 % identical consecutive deltas (rejects scripted lines) |
-| Terminal (`hearth`, `persona`, `notevault` CLIs, `ephemnet-agent` setup) | raw-mode keystrokes: the byte plus the `time.Now()` nanoseconds of each | 64 keystrokes over at least 3 s |
+| Browser (the products' local web UIs, bridge on the phone) | `pointermove` and `touchmove`: x, y, and `performance.now()` | 256 events over at least 2 s, on the events' clock **and** the backend's; 2000 px of path, each event adding at most 150 px; then the shape, in steps of at least 8 px: at least 32 different steps, no more than 50 % repeating the previous one, and at least 4 switches between turning left and right over 48 px chords |
+| Terminal (`hearth`, `persona`, `notevault` CLIs, `ephemnet-agent` setup) | raw-mode keystrokes: the byte plus the `time.Now()` nanoseconds of each | 64 keystrokes over at least 3 s; an arrow or function key (ESC [ …) is one keystroke; at least 10 different keys and 20 different pairs, and no more than 25 % repeating the previous key |
 | Phone | the browser collector, with touch | as for the browser |
 
 - **The browser's clock is coarse** (5-100 µs, because of Spectre
   mitigations), so the browser leans on positions and path. The local
-  backend stamps each batch on arrival with its own nanosecond clock as
+  backend stamps each event on arrival with its own nanosecond clock as
   well.
+- **The collector posts while the user moves,** every 250 ms. The two
+  seconds are measured on the backend's clock too, so one post of
+  everything doesn't count.
+- **The shape is judged in steps of 8 px, not event by event.** A mouse
+  reports every few milliseconds, so a slow hand makes 1-2 px steps that
+  repeat and look alike. Simulated hands (momentum plus wandering
+  direction, 250-3750 px/s) all pass within 20 s; lines, zigzags,
+  circles, noisy circles and spirals don't (`TestHandLikeMovementIsAccepted`,
+  `TestPointerRefusesSyntheticInput`). It still wants a check with real
+  mice and fingers.
 - **The page shows** a progress bar and "Move your mouse (or finger)
   randomly over this box". It never shows the pool.
 - **Events travel only to the local backend** on the same origin, as a
   JSON array of integers. Nothing leaves the machine.
+- **The endpoint takes only what the page sent** (review finding 3):
+  `CheckBrowserRequest` wants a POST of `application/json` (another
+  site's page can't send that without the browser asking first) from the
+  same origin, and the product adds a session token in a header.
 
 ## Headless machines
 
@@ -165,6 +202,10 @@ another's key path.
 - **A broken OS source still gives different keys:** with `crypto/rand`
   replaced by zeros (in a test build only), two derivations differ, and
   differ from a run with other events.
-- **Collectors refuse too few events,** and a straight scripted line.
+- **Collectors refuse too few events,** scripted shapes and patterns,
+  and accept simulated hands at every speed.
+- **Refusals:** a wiped or blank Input or seed, and a replaced
+  `crypto/rand.Reader`.
+- **Concurrent use** under the race detector.
 - **The device seed ratchets:** after use, the old seed can't be found in
   the store.

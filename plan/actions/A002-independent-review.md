@@ -8,7 +8,7 @@ priority_drivers:
 design: D001
 project: P001
 created: 2026-12-03
-updated: 2026-12-03
+updated: 2026-12-04
 depends: [A001]
 external_dependencies: []
 enables: []
@@ -24,7 +24,13 @@ enables: []
   - whether any path can still reach OS-only randomness;
   - side channels in the collectors;
   - that nothing raw outlives its use.
-- [ ] Findings fixed or answered; then the user tags v0.1.0
+- [x] Findings 1-4 fixed (2026-12-04, at the user's request: "fix
+      seedmix findings 1-4"); see "Fixes" below. 6 and part of 5 and 7
+      came along, being a few lines each
+- [ ] A second independent review of the fixes
+- [ ] A person tries the collectors with a real mouse, a finger and a
+      terminal (the thresholds come from simulations)
+- [ ] Findings 5 (rest), 8 and 9; then the user tags v0.1.0
 
 ## Findings (2026-12-03)
 
@@ -85,3 +91,45 @@ Checked and correct:
 
 Reviewer's verdict: fix 1-4 before any product adopts the package; 5-8
 can follow.
+
+## Fixes (2026-12-04)
+
+1. **Blank input.** The user's input is now an opaque `Input` that only
+   `Pool.Sum` makes; `Input.Wipe` replaces wiping the bytes. A wiped or
+   all-zero `Input`, a zero, wiped or all-zero `DeviceSeed`, and a stored
+   all-zero seed are refused (`ErrNoInput`, `ErrNoSeed`). The
+   construction and its labels are unchanged: the known-answer test
+   still passes.
+2. **Replaced reader.** `osRandom` takes `crypto/rand.Reader` once,
+   refuses it unless its type is Go's own `crypto/internal/rand.reader`
+   (only the standard library can make one), and reads from that value,
+   so it can't be swapped between the check and the read
+   (`ErrReplacedRandom`). Tested with three replacements; a refused call
+   doesn't advance the seed.
+3. **Synthetic input.**
+   - Each event adds at most 150 px of path.
+   - The two seconds are counted on the backend's clock as well; the
+     collector now posts every 250 ms while the user moves.
+   - The shape is judged in steps of at least 8 px: 32 different steps,
+     at most 50 % repeating, and 4 switches of turning direction over
+     48 px chords.
+   - Escape sequences are one key; 10 different keys and 20 different
+     pairs.
+   - `CheckBrowserRequest`: POST, `application/json`, same origin; the
+     product adds a session token.
+
+   The first version of these checks (shape judged event by event)
+   refused simulated hands at most speeds, which is what the reviewer
+   suspected; judging 8 px steps fixed it. Simulated hands at 250-3750
+   px/s all pass; lines, zigzags, circles, noisy circles, spirals,
+   jumps, held keys and short cycles don't. A figure eight and any noisy
+   random-walk script still pass: said plainly in D001.
+4. **Concurrency.** Mutexes in `Pool`, `Input` and `DeviceSeed`; `Derive`
+   holds the seed for the whole derivation. `go test -race` with 16
+   concurrent derivations: counters 1-16, all keys distinct.
+
+Also: the broken source panics outside a test binary (6, checked with a
+real build); `Pool.Discard` and `term.Collect` clear the Pool on cancel
+(part of 5); `AddBrowserEvents` checks the size before parsing, refuses
+short tuples and the wrong pool kind, and `MaxPoolEvents` caps a Pool
+(7); the collector can be cancelled with an `AbortSignal` (9).

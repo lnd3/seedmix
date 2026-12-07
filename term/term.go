@@ -1,7 +1,7 @@
-// Package term asks for random typing in a terminal and returns a finished
-// seedmix Pool sum. It's for command lines and setup steps without a
-// browser (D019): the keystrokes' bytes and nanosecond timings are what
-// count.
+// Package term asks for random typing in a terminal and returns the
+// user's input as a seedmix Input. It's for command lines and setup steps
+// without a browser (D019): the keystrokes' bytes and nanosecond timings
+// are what count.
 package term
 
 import (
@@ -21,7 +21,7 @@ var ErrCancelled = errors.New("seedmix: cancelled")
 // Collect puts the terminal in raw mode and reads keystrokes from in until
 // the minimums are met, drawing progress on out. why says what the
 // randomness is for ("your persona identity").
-func Collect(in *os.File, out io.Writer, why string) ([]byte, error) {
+func Collect(in *os.File, out io.Writer, why string) (*seedmix.Input, error) {
 	fd := int(in.Fd())
 	if !xterm.IsTerminal(fd) {
 		return nil, errors.New("seedmix: random typing needs a terminal")
@@ -36,22 +36,29 @@ func Collect(in *os.File, out io.Writer, why string) ([]byte, error) {
 	pool := seedmix.NewKeyPool()
 	buf := make([]byte, 1)
 	defer seedmix.Wipe(buf)
+	cancel := func() (*seedmix.Input, error) {
+		pool.Discard()
+		fmt.Fprint(out, "\r\n")
+		return nil, ErrCancelled
+	}
 	for {
 		if _, err := in.Read(buf); err != nil {
-			fmt.Fprint(out, "\r\n")
-			return nil, ErrCancelled
+			return cancel()
 		}
 		if buf[0] == 3 || buf[0] == 4 { // Ctrl-C, Ctrl-D
-			fmt.Fprint(out, "\r\n")
-			return nil, ErrCancelled
+			return cancel()
 		}
-		pool.AddKey(buf[0])
+		if err := pool.AddKey(buf[0]); err != nil {
+			pool.Discard()
+			fmt.Fprint(out, "\r\n")
+			return nil, err
+		}
 		switch err := pool.Ready(); err {
 		case nil:
 			fmt.Fprintf(out, "\r%s done\r\n", bar(1))
 			return pool.Sum()
 		case seedmix.ErrTooRegular:
-			fmt.Fprintf(out, "\r%s too regular: vary the keys  ", bar(1))
+			fmt.Fprintf(out, "\r%s too regular: more different keys  ", bar(1))
 		default:
 			fmt.Fprintf(out, "\r%s                        ", bar(pool.Progress()))
 		}
