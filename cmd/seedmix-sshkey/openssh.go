@@ -61,9 +61,25 @@ func privateKeyPEM(key ed25519.PrivateKey, comment string, check uint32) []byte 
 	sshString(&b, inner.Bytes())
 	clear(inner.Bytes())
 
-	out := pem.EncodeToMemory(&pem.Block{Type: "OPENSSH PRIVATE KEY", Bytes: b.Bytes()})
+	out := armor(b.Bytes())
 	clear(b.Bytes())
 	return out
+}
+
+// armor wraps the key as ssh-keygen does: base64 in lines of 70 (Go's
+// encoding/pem uses 64; both read the same, but this way our file is
+// byte for byte what ssh-keygen writes for the same key).
+func armor(raw []byte) []byte {
+	enc := make([]byte, base64.StdEncoding.EncodedLen(len(raw)))
+	base64.StdEncoding.Encode(enc, raw)
+	defer clear(enc[:cap(enc)])
+	out := []byte("-----BEGIN OPENSSH PRIVATE KEY-----\n")
+	for len(enc) > 70 {
+		out = append(append(out, enc[:70]...), '\n')
+		enc = enc[70:]
+	}
+	out = append(append(out, enc...), '\n')
+	return append(out, "-----END OPENSSH PRIVATE KEY-----\n"...)
 }
 
 // cipherName reads the cipher of an OpenSSH private key file: "none" when

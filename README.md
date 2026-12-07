@@ -83,6 +83,11 @@ seedmix-sshkey -mouse -f ~/.ssh/id_ed25519_bh3 -C bh3   # or move the mouse on a
 5. The encrypted file and `.pub` go into place; existing files are never
    replaced. The fingerprint is printed.
 
+Checked against ssh-keygen (`TestSameEntropySameKeyAsSSHKeygen`): from
+the 32-byte seed of keys ssh-keygen made, this tool rebuilds the same key,
+the same `.pub` and the same file, byte for byte; and ssh-keygen's own
+rewrite of this tool's file matches it.
+
 ## A device seed for a server
 
 ```sh
@@ -92,4 +97,3 @@ seedmix-seed | ssh SERVER 'umask 077; cat > /path/the/product/reads'
 The seed never touches this machine's disk. A device seed must only come
 from seedmix (`NewDeviceSeed`, or this tool): 64 bytes from anywhere else
 give keys from OS randomness alone.
-

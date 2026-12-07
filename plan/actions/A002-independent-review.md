@@ -198,3 +198,11 @@ partly; 8 open.
   ratchet, and Refresh. The Pool's hash is said not to be a stable format.
 - **H:** an Input's bytes sit behind a pointer, so a copy is wiped with
   it.
+
+2026-12-07 - The user asked to "check ssh-keygen by actually creating the
+ed25519 key, from the entropy ourselves, then comparing". ssh-keygen
+can't take outside entropy, so `TestSameEntropySameKeyAsSSHKeygen` runs
+it both ways: 20 keys made by ssh-keygen, rebuilt from their seeds by
+seedmix-sshkey's code, match byte for byte (key, .pub, file); ssh-keygen's
+rewrite of our files matches ours. The only difference it found was the
+base64 line length (64 vs ssh-keygen's 70); now 70.
