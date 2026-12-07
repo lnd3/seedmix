@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>seedmix: move to make your key</title>
+<style>
+  :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+  body { margin: 0; padding: 1.5rem; max-width: 52rem; margin-inline: auto; }
+  h1 { font-size: 1.3rem; margin: 0 0 .5rem; }
+  p { margin: .4rem 0; line-height: 1.4; }
+  #box { margin-top: 1rem; height: 60vh; border: 2px dashed #888; border-radius: 12px;
+         display: grid; place-items: center; user-select: none; touch-action: none; cursor: crosshair; }
+  #box.done { border-style: solid; border-color: #2a8a3e; }
+  progress { width: 100%; height: 1.1rem; margin-top: 1rem; }
+  #msg { min-height: 1.4em; font-weight: 600; }
+</style>
+</head>
+<body>
+<h1>Move your mouse (or finger) randomly over the box</h1>
+<p>Your movement is mixed with your computer's randomness to make your SSH key.
+It never leaves this machine and is never shown or stored.</p>
+<progress id="bar" max="1" value="0"></progress>
+<p id="msg"></p>
+<div id="box">move here</div>
+<script>
+/*COLLECTOR*/
+</script>
+<script>
+(function () {
+  "use strict";
+  const TOKEN = "%TOKEN%";
+  const box = document.getElementById("box"), bar = document.getElementById("bar"), msg = document.getElementById("msg");
+  function post(path, body) {
+    return fetch(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Seedmix-Token": TOKEN },
+      body: body,
+    }).then(function (r) {
+      if (!r.ok) return r.text().then(function (t) { throw new Error(t || r.status); });
+      return r.json();
+    });
+  }
+  async function run() {
+    for (;;) {
+      await seedmix.collect(box, {
+        send: function (batch) {
+          return post("events", JSON.stringify(batch)).then(function (j) {
+            bar.value = j.progress; return { ok: true };
+          });
+        },
+      });
+      const j = await post("done", "{}");
+      if (j.done) {
+        bar.value = 1;
+        box.classList.add("done");
+        box.textContent = "done";
+        msg.textContent = "Done. Go back to the terminal; you can close this page.";
+        return;
+      }
+      msg.textContent = j.message;
+    }
+  }
+  run().catch(function (e) { msg.textContent = "Stopped: " + e.message + " (start the tool again)"; });
+})();
+</script>
+</body>
+</html>

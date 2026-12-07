@@ -5,7 +5,7 @@
 //   const done = await seedmix.collect(box, {
 //     send: batch => fetch("/api/seedmix", {
 //       method: "POST",
-//       headers: { "Content-Type": "application/json", "X-Session": token },
+//       headers: { "Content-Type": "application/json", "X-Seedmix-Token": token },
 //       body: JSON.stringify(batch),
 //     }),
 //     onProgress: p => bar.value = p,

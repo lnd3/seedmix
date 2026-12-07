@@ -8,7 +8,7 @@ priority_drivers:
 design: D001
 project: P001
 created: 2026-12-03
-updated: 2026-12-04
+updated: 2026-12-07
 depends: [A001]
 external_dependencies: []
 enables: []
@@ -27,10 +27,14 @@ enables: []
 - [x] Findings 1-4 fixed (2026-12-04, at the user's request: "fix
       seedmix findings 1-4"); see "Fixes" below. 6 and part of 5 and 7
       came along, being a few lines each
-- [ ] A second independent review of the fixes
+- [x] A second independent review of the fixes (2026-12-07, a fresh
+      agent, at 6e8e65b; below). It closes 1, 2, 4, 6 and 7, and 3 in
+      substance; it found A-H
+- [x] A and B fixed (2026-12-07, with `cmd/seedmix-sshkey`, which needed
+      both)
 - [ ] A person tries the collectors with a real mouse, a finger and a
       terminal (the thresholds come from simulations)
-- [ ] Findings 5 (rest), 8 and 9; then the user tags v0.1.0
+- [ ] C-H, and findings 5 (rest) and 8; then the user tags v0.1.0
 
 ## Findings (2026-12-03)
 
@@ -133,3 +137,38 @@ real build); `Pool.Discard` and `term.Collect` clear the Pool on cancel
 (part of 5); `AddBrowserEvents` checks the size before parsing, refuses
 short tuples and the wrong pool kind, and `MaxPoolEvents` caps a Pool
 (7); the collector can be cancelled with an `AbortSignal` (9).
+
+## Second review (2026-12-07, at 6e8e65b)
+
+Closed: 1, 2 (it tried linkname pulls of the internal test readers and
+`sysrand.Read`; the linker refused them all), 4 (8 goroutines across
+every call under `-race`, no deadlock path), 6, 7. 3 in substance. 5
+partly; 8 open.
+
+- **A. Important, fixed:** people drawing loops were refused for ever.
+  A loop never switches between turning left and right, so 158 of 180
+  simulated loop-drawers failed. Bends (a switch, or a 12° change in
+  turning) were tried and still refused steady round loops. The shape
+  check went: by the user's threat model scripts are out of scope, and
+  a hand's loops can't be told from a script's circle.
+  `TestLoopsAndScribblesAreAccepted` keeps the reviewer's hands.
+- **B. Important, fixed:** `CheckBrowserRequest` passed DNS rebinding
+  (a site's own name pointing at 127.0.0.1). It now checks the Host
+  (this machine unless the product names others) and takes the token
+  as a parameter; `NewBrowserToken`, `TokenHeader`.
+- **C. Minor, open:** `UnmarshalBinary` accepts any non-zero 64 bytes,
+  so a product could store a seed it made from OS randomness and get
+  OS-only keys for ever. Say it's forbidden, and give headless setups a
+  stated path (ties to finding 8).
+- **D. Minor, open:** cancelling `collect` doesn't stop queued sends,
+  and a rejected send doesn't wipe its batch.
+- **E. Minor, open:** slow, smooth movers wait long (the 2000 px path;
+  about 55 s at 30 px/s). The backend's 2 s span has about 0.35 s to
+  spare after batching.
+- **F. Nit, open:** an unterminated ESC [ hashes without end and
+  without counting; a paste counts as typing; å is two keys.
+- **G. Nit, open:** D001's mixer text doesn't match the byte layout
+  (finding 8); the known-answer test doesn't cover NewDeviceSeed, the
+  no-input branch or Refresh; `Sum` hashes the key count, which changed
+  meaning without a label bump (harmless: pools are never reproduced).
+- **H. Nit, open:** a copied `Input` (`cp := *in`) outlives `Wipe`.

@@ -97,21 +97,10 @@ func TestPointerNeedsTimeAndDistance(t *testing.T) {
 	}
 }
 
-// Finding 3: synthetic input that met the old minimums. A script that
-// changes its turning direction (a figure eight, a noisy random walk) can
-// still pass; nothing can tell a determined local script from a hand.
+// Finding 3: accidental or trivial input that met the old minimums. Shapes
+// a hand also makes (circles, loops) pass: scripts are out of scope (D001).
 func TestPointerRefusesSyntheticInput(t *testing.T) {
 	r := mrand.New(mrand.NewSource(1))
-	circle := func(period, radius float64, noise bool) func(i int64) (int64, int64) {
-		return func(i int64) (int64, int64) {
-			a := float64(i) * 2 * math.Pi / period
-			x, y := 500+radius*math.Cos(a), 400+radius*math.Sin(a)
-			if noise {
-				x, y = x+r.NormFloat64(), y+r.NormFloat64()
-			}
-			return int64(math.Round(x)), int64(math.Round(y))
-		}
-	}
 	cases := map[string]func(i int64) (int64, int64){
 		"a straight line": func(i int64) (int64, int64) { return i * 10, i * 5 },
 		"a noisy line": func(i int64) (int64, int64) {
@@ -126,13 +115,6 @@ func TestPointerRefusesSyntheticInput(t *testing.T) {
 				k = 200 - k
 			}
 			return k * 7, k * 3
-		},
-		"a circle":       circle(200, 300, false),
-		"a slow circle":  circle(2000, 300, false),
-		"a noisy circle": circle(300, 300, true),
-		"a spiral": func(i int64) (int64, int64) {
-			a, rr := float64(i)*2*math.Pi/300, 50+float64(i)/5
-			return int64(math.Round(500 + rr*math.Cos(a))), int64(math.Round(400 + rr*math.Sin(a)))
 		},
 		"a few jumps": func(i int64) (int64, int64) {
 			return 5000 * (i / 100 % 2), i % 3
@@ -169,8 +151,62 @@ func TestHandLikeMovementIsAccepted(t *testing.T) {
 					p.AddPointer(int64(math.Round(x)), int64(math.Round(y)), i*8000)
 				}
 				if err := p.Ready(); err != nil {
-					t.Errorf("wiggle %.2f, %v px/event, seed %d: %v (steps %d, repeats %d, deltas %d, turns %d)",
-						wiggle, speed, seed, err, p.steps, p.repeats, p.deltas.count(), p.turns)
+					t.Errorf("wiggle %.2f, %v px/event, seed %d: %v (steps %d, repeats %d, deltas %d)",
+						wiggle, speed, seed, err, p.steps, p.repeats, p.deltas.count())
+				}
+			}
+		}
+	}
+}
+
+// The second review's hands: loops (one direction, drifting radius, round
+// or oval) and side-to-side scribbles, at 125 Hz and 1000 Hz. They were all
+// refused while the checks wanted switches of turning direction.
+func TestLoopsAndScribblesAreAccepted(t *testing.T) {
+	type gen func(r *mrand.Rand) (float64, float64)
+	loops := func(radius, revPerEvent, aspect float64) gen {
+		a, rr := 0.0, radius
+		return func(r *mrand.Rand) (float64, float64) {
+			a += 2 * math.Pi * revPerEvent * (1 + 0.3*r.NormFloat64())
+			rr = math.Max(radius*0.5, math.Min(radius*1.5, rr+r.NormFloat64()*0.5))
+			return 500 + rr*math.Cos(a) + r.NormFloat64()*0.7, 400 + rr*aspect*math.Sin(a) + r.NormFloat64()*0.7
+		}
+	}
+	scribble := func(amp, cyclesPerEvent float64) gen {
+		ph, yd := 0.0, 0.0
+		return func(r *mrand.Rand) (float64, float64) {
+			ph += 2 * math.Pi * cyclesPerEvent * (1 + 0.2*r.NormFloat64())
+			yd += r.NormFloat64() * 0.3
+			return 500 + amp*math.Sin(ph), 400 + 20*math.Sin(ph*0.5+1) + yd
+		}
+	}
+	for _, hz := range []float64{125, 1000} {
+		var cases []gen
+		names := []string{}
+		for _, rad := range []float64{40, 100, 200} {
+			for _, rev := range []float64{1, 2, 3} {
+				for _, aspect := range []float64{1, 0.8} {
+					cases = append(cases, loops(rad, rev/hz, aspect))
+					names = append(names, "loops r="+strconv.Itoa(int(rad))+" rev/s="+strconv.Itoa(int(rev))+" aspect="+strconv.FormatFloat(aspect, 'f', 1, 64))
+				}
+			}
+		}
+		for _, amp := range []float64{100, 300} {
+			for _, f := range []float64{1, 2, 4} {
+				cases = append(cases, scribble(amp, f/hz))
+				names = append(names, "scribble amp="+strconv.Itoa(int(amp))+" f="+strconv.Itoa(int(f)))
+			}
+		}
+		for k, g := range cases {
+			for seed := int64(0); seed < 3; seed++ {
+				r := mrand.New(mrand.NewSource(seed))
+				p := pointerPool(time.Duration(float64(time.Second) / hz))
+				for i := 0; i < int(30*hz) && p.Ready() != nil; i++ {
+					x, y := g(r)
+					p.AddPointer(int64(math.Round(x)), int64(math.Round(y)), int64(float64(i)*1e6/hz))
+				}
+				if err := p.Ready(); err != nil {
+					t.Errorf("%v Hz %s seed %d: %v (deltas %d, repeats %d/%d)", hz, names[k], seed, err, p.deltas.count(), p.repeats, p.steps)
 				}
 			}
 		}
@@ -300,34 +336,53 @@ func TestBrowserEvents(t *testing.T) {
 }
 
 func TestCheckBrowserRequest(t *testing.T) {
-	req := func(method, ctype string, hdr ...string) error {
-		r := httptest.NewRequest(method, "http://127.0.0.1:8080/api/seedmix", strings.NewReader("[]"))
+	tok := NewBrowserToken()
+	check := func(method, host, ctype string, hdr ...string) error {
+		r := httptest.NewRequest(method, "http://"+host+"/api/seedmix", strings.NewReader("[]"))
 		if ctype != "" {
 			r.Header.Set("Content-Type", ctype)
 		}
+		r.Header.Set(TokenHeader, tok)
 		for i := 0; i+1 < len(hdr); i += 2 {
 			r.Header.Set(hdr[i], hdr[i+1])
 		}
-		return CheckBrowserRequest(r)
+		return CheckBrowserRequest(r, tok)
 	}
-	if err := req("POST", "application/json", "Origin", "http://127.0.0.1:8080", "Sec-Fetch-Site", "same-origin"); err != nil {
+	const local = "127.0.0.1:8080"
+	if err := check("POST", local, "application/json", "Origin", "http://127.0.0.1:8080", "Sec-Fetch-Site", "same-origin"); err != nil {
 		t.Fatalf("same origin refused: %v", err)
 	}
-	if err := req("POST", "application/json; charset=utf-8"); err != nil {
-		t.Fatalf("no browser headers refused: %v", err)
+	for _, h := range []string{"localhost:8080", "[::1]:8080", "LOCALHOST:1"} {
+		if err := check("POST", h, "application/json; charset=utf-8"); err != nil {
+			t.Fatalf("%s refused: %v", h, err)
+		}
 	}
 	refused := map[string]error{
-		"GET":             req("GET", "application/json"),
-		"text/plain":      req("POST", "text/plain"),
-		"a form":          req("POST", "application/x-www-form-urlencoded"),
-		"cross-site":      req("POST", "application/json", "Sec-Fetch-Site", "cross-site"),
-		"another origin":  req("POST", "application/json", "Origin", "https://evil.example"),
-		"same host, port": req("POST", "application/json", "Origin", "http://127.0.0.1:9999"),
+		"GET":             check("GET", local, "application/json"),
+		"text/plain":      check("POST", local, "text/plain"),
+		"a form":          check("POST", local, "application/x-www-form-urlencoded"),
+		"cross-site":      check("POST", local, "application/json", "Sec-Fetch-Site", "cross-site"),
+		"another origin":  check("POST", local, "application/json", "Origin", "https://evil.example"),
+		"same host, port": check("POST", local, "application/json", "Origin", "http://127.0.0.1:9999"),
+		"DNS rebinding": check("POST", "evil.example:8080", "application/json",
+			"Origin", "http://evil.example:8080", "Sec-Fetch-Site", "same-origin"),
+		"no token":    check("POST", local, "application/json", TokenHeader, ""),
+		"wrong token": check("POST", local, "application/json", TokenHeader, NewBrowserToken()),
 	}
 	for name, err := range refused {
 		if err == nil {
 			t.Errorf("%s accepted", name)
 		}
+	}
+	// A product reached by another name says so.
+	r := httptest.NewRequest("POST", "http://vault.lan:8080/", nil)
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set(TokenHeader, tok)
+	if err := CheckBrowserRequest(r, tok, "vault.lan"); err != nil {
+		t.Fatalf("named host refused: %v", err)
+	}
+	if err := CheckBrowserRequest(r, ""); err == nil {
+		t.Fatal("an empty expected token accepted")
 	}
 }
 

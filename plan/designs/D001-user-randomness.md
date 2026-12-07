@@ -70,10 +70,12 @@ rules this sits in.
      secret survives in memory (the garbage collector, the SHA-512
      block buffer, JSON parsing). seedmix clears what it holds; it can't
      clear what the runtime copied.
-   - **A script on the user's own machine.** The collector checks stop
-     accidents and cheap scripts (lines, zigzags, circles, one long
-     jump, a held key, "ababab"). A script that imitates a wandering
-     hand passes, and that's out of scope by design. The user,
+   - **A script on the user's own machine.** The collector checks catch
+     accidents (no movement, lines, zigzags, one long jump, a held key,
+     "ababab", events replayed in one batch). Any script that draws
+     curves passes, and that's out of scope by design. Circles pass
+     too: a hand's steady loops can't be told from them, and a person
+     must never be refused. The user,
      2026-12-07: "if a script can fake input, its equally true, it can
      just replace the final seed anyway and control the entropy 100%.
      Assuming we are not completely owned/hacked, this will work." The
@@ -147,7 +149,7 @@ All three hand raw events to the mixer. None of them decides anything.
 
 | Where | Input | Minimum |
 |---|---|---|
-| Browser (the products' local web UIs, bridge on the phone) | `pointermove` and `touchmove`: x, y, and `performance.now()` | 256 events over at least 2 s, on the events' clock **and** the backend's; 2000 px of path, each event adding at most 150 px; then the shape, in steps of at least 8 px: at least 32 different steps, no more than 50 % repeating the previous one, and at least 4 switches between turning left and right over 48 px chords |
+| Browser (the products' local web UIs, bridge on the phone) | `pointermove` and `touchmove`: x, y, and `performance.now()` | 256 events over at least 2 s, on the events' clock **and** the backend's; 2000 px of path, each event adding at most 150 px; then the shape, in steps of at least 8 px: at least 32 different steps, no more than 50 % repeating the previous one, with no check on the curve's shape (loops and circles are what many people draw) |
 | Terminal (`hearth`, `persona`, `notevault` CLIs, `ephemnet-agent` setup) | raw-mode keystrokes: the byte plus the `time.Now()` nanoseconds of each | 64 keystrokes over at least 3 s; an arrow or function key (ESC [ …) is one keystroke; at least 10 different keys and 20 different pairs, and no more than 25 % repeating the previous key |
 | Phone | the browser collector, with touch | as for the browser |
 
@@ -160,19 +162,27 @@ All three hand raw events to the mixer. None of them decides anything.
   everything doesn't count.
 - **The shape is judged in steps of 8 px, not event by event.** A mouse
   reports every few milliseconds, so a slow hand makes 1-2 px steps that
-  repeat and look alike. Simulated hands (momentum plus wandering
-  direction, 250-3750 px/s) all pass within 20 s; lines, zigzags,
-  circles, noisy circles and spirals don't (`TestHandLikeMovementIsAccepted`,
-  `TestPointerRefusesSyntheticInput`). It still wants a check with real
-  mice and fingers.
+  repeat and look alike. Simulated hands pass: wandering at 250-3750
+  px/s within 20 s, and loops and side-to-side scribbles at 125 and
+  1000 Hz within 30 s (`TestHandLikeMovementIsAccepted`,
+  `TestLoopsAndScribblesAreAccepted`). Lines, zigzags, back-and-forth
+  and jumps are refused (`TestPointerRefusesSyntheticInput`). A first
+  version also wanted the path to switch between turning left and
+  right; the second review showed it refused nearly everyone who draws
+  loops, so it went (2026-12-07). Real mice and fingers still to try
+  (`cmd/seedmix-sshkey` is the first real use).
 - **The page shows** a progress bar and "Move your mouse (or finger)
   randomly over this box". It never shows the pool.
 - **Events travel only to the local backend** on the same origin, as a
   JSON array of integers. Nothing leaves the machine.
 - **The endpoint takes only what the page sent** (review finding 3):
-  `CheckBrowserRequest` wants a POST of `application/json` (another
-  site's page can't send that without the browser asking first) from the
-  same origin, and the product adds a session token in a header.
+  `CheckBrowserRequest(r, token, hosts...)` wants:
+  - a POST of `application/json` (another site's page can't send that
+    without the browser asking first), from the same origin;
+  - a Host of this machine (`localhost`, `127.0.0.1`, `::1`) or one the
+    product names, so a site that points its own name at 127.0.0.1 (DNS
+    rebinding) can't read the page and post events it knows;
+  - the session token (`NewBrowserToken`) in `X-Seedmix-Token`.
 
 ## Headless machines
 

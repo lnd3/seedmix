@@ -9,7 +9,8 @@
 
 [[A001]] is built and tested (2026-12-03): the mixer, the device seed,
 the key constructors and both collectors. [[A002]]'s findings 1-4 are
-fixed (2026-12-04).
+fixed (2026-12-04); a second review closed them (2026-12-07) and found
+A-H; A and B fixed. `cmd/seedmix-sshkey` makes SSH keys (2026-12-07).
 
 ---
 
@@ -21,7 +22,6 @@ No product should import it until the fixes are reviewed again and v0.1.0 is tag
 
 ## Next
 
-1. A second independent review of [[A002]]'s fixes; then 5 (rest), 8
-   and 9. Not yet tagged
+1. [[A002]]'s C-H, 5 (rest) and 8. Not yet tagged
 2. A person tries `term.Collect` and `collector.js` (a real terminal, a
    browser, a phone)

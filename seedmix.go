@@ -34,9 +34,12 @@ import (
 // PoolSize is the size of a finished Pool's sum.
 const PoolSize = 64
 
-// Minimums. They are fixed, not entropy estimates (D019 rule 2). They stop
-// accidents and cheap scripts; nothing can tell a determined script on the
-// user's own machine from a person.
+// Minimums. They are fixed, not entropy estimates (D019 rule 2). They catch
+// accidents (no movement, a line, a zigzag, one jump, a held key, events
+// replayed in one batch) and must never refuse a person. Scripts on the
+// user's own machine are out of scope: the user, 2026-12-07, "if a script
+// can fake input, its equally true, it can just replace the final seed
+// anyway". So a circle passes: a hand's steady loops can't be told from it.
 const (
 	MinPointerEvents = 256
 	// MinPointerSpan applies twice: to the events' own clock and to this
@@ -55,11 +58,6 @@ const (
 	// MinPointerDeltas is how many different steps (dx, dy) there must be:
 	// it refuses a zigzag or any short repeating pattern.
 	MinPointerDeltas = 32
-	// MinPointerTurns is how often the path must switch between turning
-	// left and turning right, measured over chords of PointerChord pixels:
-	// it refuses circles, spirals and smooth scripted curves.
-	MinPointerTurns = 4
-	PointerChord    = 48
 
 	MinKeyEvents = 64
 	MinKeySpan   = 3 * time.Second
@@ -79,9 +77,6 @@ const (
 	// MaxPoolEvents caps one Pool, so input can't make it hash without end.
 	MaxPoolEvents = 200_000
 )
-
-// sin 3°: smaller turns between chords don't count as turning either way.
-const minTurnSine = 0.052
 
 type kind byte
 
@@ -121,13 +116,8 @@ type Pool struct {
 	prevX, prevY   int64
 	anchorX        int64 // where the current step started
 	anchorY        int64
-	chordX, chordY int64 // where the current chord started
-	prevCX, prevCY int64 // the previous chord
-	haveChord      bool
 	prevDX, prevDY int64
 	haveDelta      bool
-	turn           int
-	turns          int
 	deltas         variety
 
 	// keys
@@ -220,7 +210,6 @@ func (p *Pool) AddPointer(x, y, t int64) error {
 	p.lastT = t
 	if !p.havePrev {
 		p.anchorX, p.anchorY = x, y
-		p.chordX, p.chordY = x, y
 	} else {
 		p.path += math.Min(math.Hypot(float64(x-p.prevX), float64(y-p.prevY)), MaxPointerStep)
 		dx, dy := x-p.anchorX, y-p.anchorY
@@ -233,41 +222,10 @@ func (p *Pool) AddPointer(x, y, t int64) error {
 			p.anchorX, p.anchorY = x, y
 			p.steps++
 		}
-		cx, cy := x-p.chordX, y-p.chordY
-		if math.Hypot(float64(cx), float64(cy)) >= PointerChord {
-			if p.haveChord {
-				p.countTurn(cx, cy)
-			}
-			p.prevCX, p.prevCY, p.haveChord = cx, cy, true
-			p.chordX, p.chordY = x, y
-		}
 	}
 	p.prevX, p.prevY, p.havePrev = x, y, true
 	p.n++
 	return nil
-}
-
-func (p *Pool) countTurn(dx, dy int64) {
-	ax, ay := float64(p.prevCX), float64(p.prevCY)
-	bx, by := float64(dx), float64(dy)
-	norm := math.Hypot(ax, ay) * math.Hypot(bx, by)
-	if norm == 0 {
-		return
-	}
-	s := (ax*by - ay*bx) / norm
-	var dir int
-	switch {
-	case s > minTurnSine:
-		dir = 1
-	case s < -minTurnSine:
-		dir = -1
-	default:
-		return
-	}
-	if p.turn != 0 && dir != p.turn {
-		p.turns++
-	}
-	p.turn = dir
 }
 
 // AddKey adds one byte read from a raw terminal, timed by this process's
@@ -373,7 +331,7 @@ func (p *Pool) ready() error {
 	switch p.kind {
 	case pointer:
 		if float64(p.repeats) > MaxPointerRepeatShare*float64(p.steps-1) ||
-			p.deltas.count() < MinPointerDeltas || p.turns < MinPointerTurns {
+			p.deltas.count() < MinPointerDeltas {
 			return ErrTooRegular
 		}
 	case keys:
@@ -418,8 +376,7 @@ func (p *Pool) wipe() {
 	p.started, p.start, p.local, p.n, p.steps, p.repeats = false, time.Time{}, 0, 0, 0, 0
 	p.firstT, p.lastT, p.path = 0, 0, 0
 	p.havePrev, p.prevX, p.prevY, p.prevDX, p.prevDY, p.haveDelta = false, 0, 0, 0, 0, false
-	p.anchorX, p.anchorY, p.chordX, p.chordY, p.prevCX, p.prevCY, p.haveChord = 0, 0, 0, 0, 0, 0, false
-	p.turn, p.turns = 0, 0
+	p.anchorX, p.anchorY = 0, 0
 	p.esc, p.escAcc, p.prevKey, p.haveKey = escNone, 0, 0, false
 	p.done = true
 }

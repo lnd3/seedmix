@@ -10,8 +10,8 @@ Design: `plan/designs/D001-user-randomness.md` (from superplan D019).
 ```go
 // A long-lived key: ask the user.
 pool := seedmix.NewPointerPool()           // or NewKeyPool(), or term.Collect(...)
-// ... pool.AddBrowserEvents(body) for each post (after CheckBrowserRequest
-//     and your session token) until pool.Ready() == nil
+// ... for each post: CheckBrowserRequest(r, token), then
+//     pool.AddBrowserEvents(body), until pool.Ready() == nil
 in, _ := pool.Sum()
 defer in.Wipe()                            // after the last use: a wiped Input is refused
 
@@ -25,11 +25,12 @@ eph, _ := seedmix.X25519("cinder/friend-code", nil, seed)
 
 | Piece | What |
 |---|---|
-| `Pool` | A running SHA-512 over raw events. It refuses too few events, scripted shapes (lines, zigzags, circles, jumps), a held key or a short cycle of keys. `Sum` gives an `Input`; `Discard` ends it on cancel. |
+| `Pool` | A running SHA-512 over raw events. It refuses too few events and accidents: lines, zigzags, jumps, one batch of everything, a held key, a short cycle of keys. `Sum` gives an `Input`; `Discard` ends it on cancel. |
 | `Input` | The user's input, hashed and opaque. A wiped or blank one is refused. |
 | `Derive` | HKDF-SHA-512 over fresh OS bytes, the input, the device seed, a counter and the clock. It refuses to run without the user's input or a device seed, and refuses a replaced `crypto/rand.Reader`. |
 | `DeviceSeed` | 64 bytes, made from movement once per device. It ratchets on every use; store it encrypted. A wiped or all-zero seed is refused. |
-| `CheckBrowserRequest` | Refuses posts of events that another site's page could have made. Add your own session token. |
+| `CheckBrowserRequest`, `NewBrowserToken` | Refuse posts of events that anything but your own page could have made: another site, a rebound hostname, a missing token. |
+| `cmd/seedmix-sshkey` | An Ed25519 SSH key from seedmix; ssh-keygen checks the file and adds the passphrase. |
 | `Ed25519`, `X25519`, `P256`, `MLKEM768`, `MLDSA65` (Go 1.27), `Secp256k1`, `AgeX25519`, `AgeHybrid` | Keys built from derived bytes. Go 1.26+ ignores random readers passed to `GenerateKey`. |
 | `CollectorJS` / `collector.js` | The browser collector: `await seedmix.collect(box, {send})` posts batches to your backend every 250 ms while the user moves. |
 | `term.Collect` | Random typing in a terminal, with a progress bar. |
@@ -42,3 +43,25 @@ go test -race ./...                        # everything
 go test -tags seedmix_brokenrand .         # with a zero OS source: the user's input alone decides
 (cd agetest && go test ./...)              # real age parses and uses the identities
 ```
+
+## SSH keys
+
+ssh-keygen can't take outside randomness, so `seedmix-sshkey` makes the
+key and hands the rest to ssh-keygen. An Ed25519 key is a 32-byte random
+seed, so it's the key ssh-keygen would make from its own 32 bytes.
+
+```sh
+go install github.com/lnd3/seedmix/cmd/seedmix-sshkey@latest
+seedmix-sshkey -f ~/.ssh/id_ed25519_bh3 -C bh3     # move the mouse on the local page it prints
+seedmix-sshkey -keys -f ~/.ssh/id_ed25519_bh3      # or type randomly in the terminal
+```
+
+1. Your movement (a page on 127.0.0.1) or typing, mixed with the OS's
+   randomness.
+2. The key file written to `/dev/shm` (memory, never disk).
+3. `ssh-keygen -y` reads it back: OpenSSH itself checks the format.
+4. `ssh-keygen -p -a 100` asks for the passphrase and encrypts it. It
+   refuses an empty one unless `-no-passphrase`.
+5. The encrypted file and `.pub` go into place; existing files are never
+   replaced. The fingerprint is printed.
+
