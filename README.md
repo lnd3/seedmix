@@ -53,6 +53,8 @@ can't take outside randomness: it draws the key's 32-byte seed from its own
 generator, fed only by the OS. Here every random byte in the file comes
 from seedmix: the seed, the passphrase salt and the file's check value.
 
+**Step by step, from install to a daily ssh-agent: [docs/SSH.md](docs/SSH.md).**
+
 Install from your own checkout, with no module proxy or checksum
 service involved:
 
