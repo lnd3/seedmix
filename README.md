@@ -48,9 +48,10 @@ go test -tags seedmix_brokenrand .         # with a zero OS source: the user's i
 
 ## SSH keys
 
-ssh-keygen can't take outside randomness, so `seedmix-sshkey` makes the
-key and hands the rest to ssh-keygen. An Ed25519 key is a 32-byte random
-seed, so it's the key ssh-keygen would make from its own 32 bytes.
+`seedmix-sshkey` makes an OpenSSH Ed25519 key without ssh-keygen. ssh-keygen
+can't take outside randomness: it draws the key's 32-byte seed from its own
+generator, fed only by the OS. Here every random byte in the file comes
+from seedmix: the seed, the passphrase salt and the file's check value.
 
 Install from your own checkout, with no module proxy or checksum
 service involved:
@@ -76,17 +77,25 @@ seedmix-sshkey -mouse -f ~/.ssh/id_ed25519_bh3 -C bh3   # or move the mouse on a
    randomness. Typing is the default: it works over SSH and anywhere
    without a browser, and a terminal times keys far more finely than a
    browser times the mouse.
-2. The key file written to `/dev/shm` (memory, never disk).
-3. `ssh-keygen -y` reads it back: OpenSSH itself checks the format.
-4. `ssh-keygen -p -a 100` asks for the passphrase and encrypts it. It
-   refuses an empty one unless `-no-passphrase`.
-5. The encrypted file and `.pub` go into place; existing files are never
-   replaced. The fingerprint is printed.
+2. 52 mixed bytes: the Ed25519 seed, the check value and the salt.
+3. Your passphrase, asked twice (more than 4 characters, as ssh-keygen
+   wants; `-no-passphrase` for none).
+4. The file in OpenSSH's own format, encrypted the way ssh-keygen does it:
+   bcrypt_pbkdf (`-a 100` rounds) and AES-256-CTR. bcrypt_pbkdf and its
+   Blowfish are written here on the standard library
+   (`internal/bcryptpbkdf`); Blowfish's tables are pi's digits, computed
+   at start-up rather than copied.
+5. The tool decrypts its own file with the passphrase and must get the
+   same key back; only then are the file and `.pub` written. Nothing
+   unencrypted touches the disk, and existing files are never replaced.
 
-Checked against ssh-keygen (`TestSameEntropySameKeyAsSSHKeygen`): from
-the 32-byte seed of keys ssh-keygen made, this tool rebuilds the same key,
-the same `.pub` and the same file, byte for byte; and ssh-keygen's own
-rewrite of this tool's file matches it.
+Checked against ssh-keygen, which the tests use as an independent judge
+(`TestSameEntropySameFileAsSSHKeygen`): from keys ssh-keygen made, with
+and without a passphrase, this tool writes the very same file from the
+same seed, salt and check value, byte for byte; ssh-keygen's re-encryption
+of this tool's files matches too; ssh-keygen opens them and prints the
+same fingerprint. bcrypt_pbkdf passes OpenBSD's test vectors, Blowfish
+Eric Young's.
 
 ## A device seed for a server
 

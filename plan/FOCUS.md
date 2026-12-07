@@ -22,7 +22,9 @@ No product should import it until the fixes are reviewed again and v0.1.0 is tag
 
 ## Next
 
-1. A real key by a person (`seedmix-sshkey`, typing; once with `-mouse`), then the user tags
+1. An independent look at `internal/bcryptpbkdf` (new, 2026-12-07) and a
+   real key by a person (`seedmix-sshkey`, typing; once with `-mouse`),
+   then the user tags
    v0.1.0. [[A002]]'s findings are all fixed (2026-12-07)
 2. A person tries `term.Collect` and `collector.js` (a real terminal, a
    browser, a phone)

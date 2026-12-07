@@ -206,3 +206,13 @@ it both ways: 20 keys made by ssh-keygen, rebuilt from their seeds by
 seedmix-sshkey's code, match byte for byte (key, .pub, file); ssh-keygen's
 rewrite of our files matches ours. The only difference it found was the
 base64 line length (64 vs ssh-keygen's 70); now 70.
+
+2026-12-07 - seedmix-sshkey no longer runs ssh-keygen (the user: "take
+the passphrase step off ssh-keygen too. Ideally we wouldn't need
+ssh-keygen at all"). The salt and check value now come from seedmix too;
+the tool asks for the passphrase and encrypts with our own bcrypt_pbkdf
+(`internal/bcryptpbkdf`, stdlib only, pi computed) and AES-256-CTR. Tests
+keep ssh-keygen as the judge: our files are byte-identical to its files
+for the same seed, salt and check value, with and without a passphrase.
+Not yet reviewed independently: the new KDF code wants a look before
+v0.1.0.

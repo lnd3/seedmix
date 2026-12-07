@@ -3,37 +3,35 @@
 // nanosecond, or mouse movement on a local page with -mouse (superplan
 // D019, P025). ssh-keygen has no way to take either.
 //
-// ssh-keygen can't take outside randomness, so this tool makes the key
-// itself. An Ed25519 key is a 32-byte random seed, so a seed from seedmix
-// gives exactly the key ssh-keygen would make from its own. ssh-keygen
-// then does the rest:
-//   - it reads the new file back (ssh-keygen -y), so the format is checked
-//     by OpenSSH itself;
-//   - it adds the passphrase (ssh-keygen -p -a ROUNDS);
-//   - it prints the fingerprint.
+// It needs no ssh-keygen. An Ed25519 key is a 32-byte seed; ours comes
+// from seedmix, and so do the passphrase salt and the file's check value,
+// so no other random source touches the key file. The file is OpenSSH's own
+// format, encrypted as ssh-keygen does it (bcrypt_pbkdf, AES-256-CTR), and
+// byte for byte what ssh-keygen writes for the same key, salt and check
+// value (the tests compare against ssh-keygen where it's installed).
 //
-// The unencrypted key only ever exists in memory: a private directory under
-// /dev/shm (RAM), removed afterwards.
+// Before writing, the tool decrypts its own file with the passphrase and
+// must get the same key back. Nothing unencrypted is written anywhere.
 package main
 
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/subtle"
 	"encoding/binary"
 	"errors"
 	"flag"
 	"fmt"
 	"os"
-	"os/exec"
 	"os/signal"
 	"os/user"
 	"path/filepath"
-	"strconv"
 	"strings"
 
 	"github.com/lnd3/seedmix"
 	"github.com/lnd3/seedmix/page"
 	"github.com/lnd3/seedmix/term"
+	xterm "golang.org/x/term"
 )
 
 const purpose = "ssh/ed25519"
@@ -42,9 +40,8 @@ func main() {
 	file := flag.String("f", "", "where to write the key, e.g. ~/.ssh/id_ed25519_bh3 (the .pub goes next to it)")
 	comment := flag.String("C", defaultComment(), "comment on the key")
 	mouse := flag.Bool("mouse", false, "collect mouse movement on a local page instead of random typing")
-	rounds := flag.Int("a", 100, "passphrase KDF rounds for ssh-keygen -p")
+	rounds := flag.Int("a", 100, "passphrase KDF rounds (bcrypt_pbkdf), as ssh-keygen -a")
 	noPass := flag.Bool("no-passphrase", false, "leave the key without a passphrase (not recommended)")
-	tmp := flag.String("tmp", "/dev/shm", "a RAM-backed directory for the unencrypted key while ssh-keygen adds the passphrase")
 	flag.Usage = func() {
 		fmt.Fprintf(os.Stderr, "usage: seedmix-sshkey -f FILE [-C comment] [-mouse] [-a rounds]\n\n")
 		flag.PrintDefaults()
@@ -54,7 +51,7 @@ func main() {
 		flag.Usage()
 		os.Exit(2)
 	}
-	if err := run(*file, *comment, !*mouse, *rounds, *noPass, *tmp); err != nil {
+	if err := run(*file, *comment, !*mouse, *rounds, *noPass); err != nil {
 		fmt.Fprintln(os.Stderr, "seedmix-sshkey:", err)
 		os.Exit(1)
 	}
@@ -69,9 +66,12 @@ func defaultComment() string {
 	return u.Username + "@" + h
 }
 
-func run(file, comment string, keys bool, rounds int, noPass bool, tmp string) error {
+func run(file, comment string, keys bool, rounds int, noPass bool) error {
 	if strings.ContainsAny(comment, "\r\n") {
 		return errors.New("the comment can't contain line breaks")
+	}
+	if rounds < 1 || rounds > 1<<16 {
+		return errors.New("-a must be between 1 and 65536")
 	}
 	file = expandHome(file)
 	for _, f := range []string{file, file + ".pub"} {
@@ -79,11 +79,8 @@ func run(file, comment string, keys bool, rounds int, noPass bool, tmp string) e
 			return fmt.Errorf("%s already exists; not overwriting it", f)
 		}
 	}
-	if _, err := exec.LookPath("ssh-keygen"); err != nil {
-		return errors.New("ssh-keygen not found")
-	}
-	if st, err := os.Stat(tmp); err != nil || !st.IsDir() {
-		return fmt.Errorf("%s isn't available for the unencrypted key; give a RAM-backed directory with -tmp", tmp)
+	if !noPass && !xterm.IsTerminal(int(os.Stdin.Fd())) {
+		return errors.New("the passphrase is read from a terminal")
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -102,75 +99,93 @@ func run(file, comment string, keys bool, rounds int, noPass bool, tmp string) e
 	}
 	defer in.Wipe()
 
-	// 2. The key: 32 seed bytes and 4 for the file's check value, all mixed.
-	b, err := seedmix.Derive(purpose, ed25519.SeedSize+4, in, nil)
+	// 2. Everything random in the file, mixed: the 32-byte seed, the 4-byte
+	//    check value and the 16-byte passphrase salt.
+	b, err := seedmix.Derive(purpose, ed25519.SeedSize+4+saltSize, in, nil)
 	if err != nil {
 		return err
 	}
+	defer seedmix.Wipe(b)
 	key := ed25519.NewKeyFromSeed(b[:ed25519.SeedSize])
+	defer clear(key)
 	check := binary.BigEndian.Uint32(b[ed25519.SeedSize:])
-	seedmix.Wipe(b)
-	pem := privateKeyPEM(key, comment, check)
-	pub := authorizedKey(key.Public().(ed25519.PublicKey), comment)
-	clear(key)
-	defer clear(pem)
+	salt := b[ed25519.SeedSize+4:]
+	pubKey := key.Public().(ed25519.PublicKey)
 
-	// 3. The unencrypted file, in RAM only.
-	dir, err := os.MkdirTemp(tmp, "seedmix-sshkey-")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(dir)
-	plain := filepath.Join(dir, "key")
-	defer overwrite(plain)
-	if err := os.WriteFile(plain, pem, 0o600); err != nil {
-		return err
-	}
-
-	// 4. OpenSSH reads it back and must find the same public key.
-	got, err := exec.Command("ssh-keygen", "-y", "-f", plain).Output()
-	if err != nil {
-		return fmt.Errorf("ssh-keygen couldn't read the new key: %v", err)
-	}
-	if fields(string(got)) != fields(pub) {
-		return errors.New("ssh-keygen read a different public key; nothing written")
-	}
-
-	// 5. The passphrase, by ssh-keygen.
+	// 3. The passphrase.
+	s := sealed{}
 	if !noPass {
-		fmt.Fprintln(os.Stderr, "\nNow choose a passphrase for the key (ssh-keygen asks):")
-		cmd := exec.Command("ssh-keygen", "-p", "-a", strconv.Itoa(rounds), "-f", plain)
-		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stderr, os.Stderr
-		if err := cmd.Run(); err != nil {
-			return fmt.Errorf("ssh-keygen -p: %v", err)
+		pass, err := askPassphrase()
+		if err != nil {
+			return err
 		}
+		defer clear(pass)
+		s = sealed{pass: pass, salt: salt, rounds: rounds}
+		fmt.Fprintf(os.Stderr, "Encrypting (%d rounds)...\n", rounds)
 	}
-	final, err := os.ReadFile(plain)
+
+	// 4. The file, and a check that it opens to the same key.
+	final, err := privateKeyFile(key, comment, check, s)
 	if err != nil {
 		return err
 	}
 	defer clear(final)
-	c, err := cipherName(final)
+	got, err := readPrivateKeyFile(final, s.pass)
 	if err != nil {
-		return err
+		return fmt.Errorf("the new key file doesn't read back: %v; nothing written", err)
 	}
-	if c == "none" && !noPass {
-		return errors.New("the key still has no passphrase (an empty one was given); nothing written. Use -no-passphrase if you mean it")
+	if !got.key.Equal(key) || got.comment != comment || got.check != check {
+		clear(got.key)
+		return errors.New("the new key file reads back differently; nothing written")
 	}
+	clear(got.key)
 
-	// 6. Into place, refusing to replace anything.
+	// 5. Into place, refusing to replace anything.
 	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 		return err
 	}
 	if err := writeNew(file, final, 0o600); err != nil {
 		return err
 	}
-	if err := writeNew(file+".pub", []byte(pub), 0o644); err != nil {
+	if err := writeNew(file+".pub", []byte(authorizedKey(pubKey, comment)), 0o644); err != nil {
 		return err
 	}
-	fp, _ := exec.Command("ssh-keygen", "-l", "-f", file+".pub").Output()
-	fmt.Fprintf(os.Stderr, "\nWrote %s and %s.pub (cipher %s)\n%s", file, file, c, fp)
+	c, _, _ := s.names()
+	fmt.Fprintf(os.Stderr, "\nWrote %s and %s.pub (cipher %s)\n%s\n", file, file, c, fingerprint(pubKey, comment))
 	return nil
+}
+
+// askPassphrase reads the passphrase twice from the terminal. Like
+// ssh-keygen, it wants more than 4 characters.
+func askPassphrase() ([]byte, error) {
+	fd := int(os.Stdin.Fd())
+	for {
+		fmt.Fprint(os.Stderr, "Enter passphrase (more than 4 characters): ")
+		a, err := xterm.ReadPassword(fd)
+		fmt.Fprintln(os.Stderr)
+		if err != nil {
+			return nil, err
+		}
+		if len(a) <= 4 {
+			clear(a)
+			fmt.Fprintln(os.Stderr, "Too short; try again (or use -no-passphrase if you mean none).")
+			continue
+		}
+		fmt.Fprint(os.Stderr, "Enter the same passphrase again: ")
+		b, err := xterm.ReadPassword(fd)
+		fmt.Fprintln(os.Stderr)
+		if err != nil {
+			clear(a)
+			return nil, err
+		}
+		same := subtle.ConstantTimeCompare(a, b) == 1
+		clear(b)
+		if same {
+			return a, nil
+		}
+		clear(a)
+		fmt.Fprintln(os.Stderr, "They don't match; try again.")
+	}
 }
 
 func writeNew(path string, b []byte, mode os.FileMode) error {
@@ -188,22 +203,6 @@ func writeNew(path string, b []byte, mode os.FileMode) error {
 		return err
 	}
 	return f.Close()
-}
-
-// overwrite zeroes a file before it's removed (it's in RAM; this is tidiness).
-func overwrite(path string) {
-	if st, err := os.Stat(path); err == nil {
-		os.WriteFile(path, make([]byte, st.Size()), 0o600)
-	}
-}
-
-// fields compares public keys without the comment's spacing mattering.
-func fields(s string) string {
-	f := strings.Fields(s)
-	if len(f) < 2 {
-		return s
-	}
-	return f[0] + " " + f[1]
 }
 
 func expandHome(p string) string {

@@ -11,3 +11,4 @@ Format: `YYYY-MM-DD | ID | old_status → new_status | note`
 2026-12-07 | A002 | IN_PROGRESS | Second review: 1-4 closed; A (loops refused) and B (DNS rebinding) fixed; C-H open. cmd/seedmix-sshkey added
 2026-12-07 | A002 | IN_PROGRESS | C-H fixed; cmd/seedmix-seed and page.Collect added; D001 pins the byte layout
 2026-12-07 | D001 | IN_PROGRESS | The tools default to typing; -mouse for the local page (the user)
+2026-12-07 | A002 | IN_PROGRESS | seedmix-sshkey needs no ssh-keygen: own bcrypt_pbkdf + AES-256-CTR; byte-identical to ssh-keygen in tests

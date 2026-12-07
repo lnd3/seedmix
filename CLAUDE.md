@@ -30,6 +30,9 @@ The user's rules (superplan P025):
   minimum, keep `TestHandLikeMovementIsAccepted` passing, not just the
   refusal tests.
 - **Standard library only in the core.** No third-party crypto, ever.
+  `internal/bcryptpbkdf` (Blowfish and bcrypt_pbkdf, for SSH key files)
+  is our own code on the standard library; it keeps passing OpenBSD's and
+  Eric Young's vectors, and its pi tables are computed, never pasted.
   `term/` may use `golang.org/x/term`; age is only in the separate
   `agetest` module.
 - **No parameters, entropy or attributes from outside parties.** The
