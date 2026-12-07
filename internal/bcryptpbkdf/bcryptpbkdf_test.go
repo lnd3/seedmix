@@ -85,9 +85,15 @@ func TestKeyRefusesBadParameters(t *testing.T) {
 	for _, c := range []struct {
 		pass, salt []byte
 		rounds, n  int
-	}{{nil, []byte("s"), 1, 32}, {[]byte("p"), nil, 1, 32}, {[]byte("p"), []byte("s"), 0, 32}, {[]byte("p"), []byte("s"), 1, 0}, {[]byte("p"), []byte("s"), 1, 1025}} {
+	}{{nil, []byte("s"), 1, 32}, {[]byte("p"), nil, 1, 32}, {[]byte("p"), []byte("s"), 0, 32}, {[]byte("p"), []byte("s"), 1, 0}, {[]byte("p"), []byte("s"), 1, 1025}, {[]byte("p"), make([]byte, 1<<20+1), 1, 32}} {
 		if _, err := Key(c.pass, c.salt, c.rounds, c.n); err == nil {
 			t.Errorf("accepted %+v", c)
 		}
+	}
+}
+
+func TestSelfTest(t *testing.T) {
+	if err := SelfTest(); err != nil {
+		t.Fatal(err)
 	}
 }

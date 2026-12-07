@@ -169,10 +169,25 @@ func bcryptHash(out *[32]byte, sha2pass, sha2salt []byte) {
 	}
 }
 
+// SelfTest runs one of OpenBSD's known answers (3 rounds, a few
+// milliseconds), so a program can refuse to encrypt with a broken build.
+func SelfTest() error {
+	k, err := Key([]byte("passwordy\x00PASSWORD\x00"), []byte("salty\x00SALT\x00"), 3, 32)
+	if err != nil {
+		return err
+	}
+	want := [32]byte{0x7f, 0x31, 0x0b, 0xd3, 0xe7, 0x8c, 0x32, 0x80, 0xc5, 0x9c, 0xe4, 0x59, 0x52, 0x11, 0xa2, 0x92,
+		0x8e, 0x8d, 0x4e, 0xc7, 0x44, 0xc1, 0xed, 0x2e, 0xfc, 0x9f, 0x76, 0x4e, 0x33, 0x88, 0xe0, 0xad}
+	if [32]byte(k) != want {
+		return errors.New("bcryptpbkdf: self-test failed")
+	}
+	return nil
+}
+
 // Key derives keyLen bytes from a passphrase, as OpenSSH does for an
 // encrypted private key (rounds is ssh-keygen's -a).
 func Key(pass, salt []byte, rounds, keyLen int) ([]byte, error) {
-	if rounds < 1 || len(pass) == 0 || len(salt) == 0 || keyLen < 1 || keyLen > 32*32 {
+	if rounds < 1 || len(pass) == 0 || len(salt) == 0 || len(salt) > 1<<20 || keyLen < 1 || keyLen > 32*32 {
 		return nil, errors.New("bcryptpbkdf: bad parameters")
 	}
 	stride := (keyLen + 31) / 32

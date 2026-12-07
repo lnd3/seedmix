@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"crypto/ed25519"
+	"encoding/base64"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -112,9 +113,12 @@ func TestOpenSSHAcceptsTheKey(t *testing.T) {
 func TestSameEntropySameFileAsSSHKeygen(t *testing.T) {
 	needSSHKeygen(t)
 	dir := t.TempDir()
-	for i := 0; i < 12; i++ {
+	for i := 0; i < 14; i++ {
 		path := filepath.Join(dir, "k"+strconv.Itoa(i))
 		comment := "cmp-" + strconv.Itoa(i) + "@seedmix"
+		if i >= 12 {
+			comment = "" // empty comments, with and without a passphrase
+		}
 		pass := ""
 		if i%2 == 1 {
 			pass = "pass-" + strconv.Itoa(i)
@@ -143,6 +147,9 @@ func TestSameEntropySameFileAsSSHKeygen(t *testing.T) {
 		if a := authorizedKey(ours.Public().(ed25519.PublicKey), comment); a != string(theirPub) {
 			t.Fatalf("key %d: our .pub differs:\n%q\n%q", i, a, theirPub)
 		}
+		if fp := sshKeygen(t, "-l", "-f", path+".pub"); strings.TrimSpace(fp) != fingerprint(ours.Public().(ed25519.PublicKey), comment) {
+			t.Fatalf("key %d: fingerprints differ:\n%s", i, fp)
+		}
 
 		// The other way: ssh-keygen re-encrypts our file with its own writer.
 		m := filepath.Join(dir, "m"+strconv.Itoa(i))
@@ -159,4 +166,35 @@ func TestSameEntropySameFileAsSSHKeygen(t *testing.T) {
 			t.Fatalf("key %d: ssh-keygen's rewrite of our file differs from ours", i)
 		}
 	}
+}
+
+// The reader is as strict as OpenSSH: trailing bytes or a wrong outer
+// public key are refused, so the self-check can't pass a file ssh won't load.
+func TestReaderIsStrict(t *testing.T) {
+	key := ed25519.NewKeyFromSeed(testSeed)
+	other := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{8}, 32))
+	f, _ := privateKeyFile(key, "c", 1, sealed{})
+	raw := mustDecode(t, f)
+
+	if _, err := readPrivateKeyFile(armor(append(append([]byte(nil), raw...), 0)), nil); err == nil {
+		t.Fatal("accepted trailing bytes")
+	}
+	swapped := bytes.Replace(raw, publicBlob(key.Public().(ed25519.PublicKey)), publicBlob(other.Public().(ed25519.PublicKey)), 1)
+	if _, err := readPrivateKeyFile(armor(swapped), nil); err == nil {
+		t.Fatal("accepted a different outer public key")
+	}
+}
+
+func mustDecode(t *testing.T, f []byte) []byte {
+	t.Helper()
+	got, err := readPrivateKeyFile(f, nil)
+	if err != nil || got == nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(f)), "\n")
+	b, err := base64.StdEncoding.DecodeString(strings.Join(lines[1:len(lines)-1], ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
 }

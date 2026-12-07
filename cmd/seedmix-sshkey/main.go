@@ -15,6 +15,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/subtle"
@@ -27,8 +28,10 @@ import (
 	"os/user"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/lnd3/seedmix"
+	"github.com/lnd3/seedmix/internal/bcryptpbkdf"
 	"github.com/lnd3/seedmix/page"
 	"github.com/lnd3/seedmix/term"
 	xterm "golang.org/x/term"
@@ -74,6 +77,9 @@ func run(file, comment string, keys bool, rounds int, noPass bool) error {
 		return errors.New("-a must be between 1 and 65536")
 	}
 	file = expandHome(file)
+	if strings.HasPrefix(file, "~") {
+		return errors.New("only ~/ is expanded; give the full path")
+	}
 	for _, f := range []string{file, file + ".pub"} {
 		if _, err := os.Lstat(f); err == nil {
 			return fmt.Errorf("%s already exists; not overwriting it", f)
@@ -98,6 +104,7 @@ func run(file, comment string, keys bool, rounds int, noPass bool) error {
 		return err
 	}
 	defer in.Wipe()
+	stop() // Ctrl-C exits again from here on (the passphrase prompt, the KDF)
 
 	// 2. Everything random in the file, mixed: the 32-byte seed, the 4-byte
 	//    check value and the 16-byte passphrase salt.
@@ -130,11 +137,18 @@ func run(file, comment string, keys bool, rounds int, noPass bool) error {
 		return err
 	}
 	defer clear(final)
+	if s.pass != nil {
+		if err := bcryptpbkdf.SelfTest(); err != nil {
+			return err
+		}
+	}
 	got, err := readPrivateKeyFile(final, s.pass)
 	if err != nil {
 		return fmt.Errorf("the new key file doesn't read back: %v; nothing written", err)
 	}
-	if !got.key.Equal(key) || got.comment != comment || got.check != check {
+	wantCipher, _, _ := s.names()
+	if !got.key.Equal(key) || got.comment != comment || got.check != check || got.cipher != wantCipher ||
+		(s.pass != nil && (!bytes.Equal(got.salt, s.salt) || got.rounds != s.rounds)) {
 		clear(got.key)
 		return errors.New("the new key file reads back differently; nothing written")
 	}
@@ -155,18 +169,25 @@ func run(file, comment string, keys bool, rounds int, noPass bool) error {
 	return nil
 }
 
-// askPassphrase reads the passphrase twice from the terminal. Like
-// ssh-keygen, it wants more than 4 characters.
+// askPassphrase reads the passphrase twice from the terminal. It wants at
+// least 5 characters (seedmix's rule; ssh-keygen takes anything) and no NUL
+// byte, since OpenSSH cuts a passphrase at the first one and the key would
+// never open in ssh.
 func askPassphrase() ([]byte, error) {
 	fd := int(os.Stdin.Fd())
 	for {
-		fmt.Fprint(os.Stderr, "Enter passphrase (more than 4 characters): ")
+		fmt.Fprint(os.Stderr, "Enter passphrase (at least 5 characters): ")
 		a, err := xterm.ReadPassword(fd)
 		fmt.Fprintln(os.Stderr)
 		if err != nil {
 			return nil, err
 		}
-		if len(a) <= 4 {
+		if bytes.IndexByte(a, 0) >= 0 {
+			clear(a)
+			fmt.Fprintln(os.Stderr, "It contains a NUL byte, which OpenSSH can't take; try again.")
+			continue
+		}
+		if utf8.RuneCount(a) < 5 {
 			clear(a)
 			fmt.Fprintln(os.Stderr, "Too short; try again (or use -no-passphrase if you mean none).")
 			continue
@@ -200,6 +221,7 @@ func writeNew(path string, b []byte, mode os.FileMode) error {
 	}
 	if err := f.Sync(); err != nil {
 		f.Close()
+		os.Remove(path)
 		return err
 	}
 	return f.Close()

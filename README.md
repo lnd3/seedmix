@@ -78,8 +78,8 @@ seedmix-sshkey -mouse -f ~/.ssh/id_ed25519_bh3 -C bh3   # or move the mouse on a
    without a browser, and a terminal times keys far more finely than a
    browser times the mouse.
 2. 52 mixed bytes: the Ed25519 seed, the check value and the salt.
-3. Your passphrase, asked twice (more than 4 characters, as ssh-keygen
-   wants; `-no-passphrase` for none).
+3. Your passphrase, asked twice: at least 5 characters, no NUL byte
+   (`-no-passphrase` for none). Ctrl-C quits.
 4. The file in OpenSSH's own format, encrypted the way ssh-keygen does it:
    bcrypt_pbkdf (`-a 100` rounds) and AES-256-CTR. bcrypt_pbkdf and its
    Blowfish are written here on the standard library

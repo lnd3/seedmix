@@ -216,3 +216,22 @@ keep ssh-keygen as the judge: our files are byte-identical to its files
 for the same seed, salt and check value, with and without a passphrase.
 Not yet reviewed independently: the new KDF code wants a look before
 v0.1.0.
+
+2026-12-07 - Third review (internal/bcryptpbkdf and seedmix-sshkey at
+c2e52bd): nothing important. Verified bcrypt_pbkdf against OpenBSD line by
+line and differentially against x/crypto (keyLen 1..1024, 60 s fuzz); all
+1042 pi words against mpmath at +4096 bits; reader fuzzed 1.3M times, no
+panic; byte-identical with ssh-keygen for odd comments, non-ASCII
+passphrases and 1000 rounds. Fixed:
+- 1: the self-check now requires the expected cipher, salt and rounds, and
+  a bcrypt_pbkdf known answer runs before encrypting;
+- 2: the reader refuses trailing bytes and a mismatched outer public key,
+  as OpenSSH does;
+- 3: Ctrl-C works again after collection (passphrase prompt, KDF);
+- 4: an empty comment gives ssh-keygen's .pub and "no comment"
+  fingerprint (tested against ssh-keygen);
+- 5: passphrase rule is seedmix's own (at least 5 characters, counted as
+  characters), NUL refused;
+- 6: salt capped at 1 MiB as OpenBSD; 7: `~user/` paths refused;
+- 8: a failed sync removes the partial file.
+Left: 9 (bytes.Buffer growth copies), out of scope under the threat model.

@@ -39,16 +39,16 @@ func publicBlob(pub ed25519.PublicKey) []byte {
 
 // authorizedKey is the .pub line: "ssh-ed25519 AAAA... comment".
 func authorizedKey(pub ed25519.PublicKey, comment string) string {
-	s := "ssh-ed25519 " + base64.StdEncoding.EncodeToString(publicBlob(pub))
-	if comment != "" {
-		s += " " + comment
-	}
-	return s + "\n"
+	// ssh-keygen writes the space even when the comment is empty.
+	return "ssh-ed25519 " + base64.StdEncoding.EncodeToString(publicBlob(pub)) + " " + comment + "\n"
 }
 
 // fingerprint is what ssh-keygen -l prints for the key.
 func fingerprint(pub ed25519.PublicKey, comment string) string {
 	sum := sha256.Sum256(publicBlob(pub))
+	if comment == "" {
+		comment = "no comment"
+	}
 	return fmt.Sprintf("256 SHA256:%s %s (ED25519)", base64.RawStdEncoding.EncodeToString(sum[:]), comment)
 }
 
@@ -191,9 +191,10 @@ func readPrivateKeyFile(file, pass []byte) (*parsed, error) {
 	kdf, err2 := r.str()
 	opts, err3 := r.str()
 	n, err4 := r.u32()
-	_, err5 := r.str() // the public key, repeated inside
+	outerPub, err5 := r.str() // the public key, repeated inside
 	private, err6 := r.str()
-	if err := errors.Join(err1, err2, err3, err4, err5, err6); err != nil || n != 1 {
+	// Nothing may follow, as OpenSSH requires.
+	if err := errors.Join(err1, err2, err3, err4, err5, err6); err != nil || n != 1 || len(r.b) != 0 {
 		return nil, errFormat
 	}
 	p := &parsed{cipher: string(c)}
@@ -244,6 +245,9 @@ func readPrivateKeyFile(file, pass []byte) (*parsed, error) {
 	if subtle.ConstantTimeCompare(key[32:], pub) != 1 || subtle.ConstantTimeCompare(sk[32:], pub) != 1 {
 		// The stored public half must be the seed's (Go uses it unchecked).
 		return nil, errors.New("the public key doesn't match the private key")
+	}
+	if !bytes.Equal(outerPub, publicBlob(pub)) {
+		return nil, errors.New("the outer public key doesn't match the private key")
 	}
 	for i, b := range in.b { // padding 1, 2, 3, ...
 		if b != byte(i+1) {
