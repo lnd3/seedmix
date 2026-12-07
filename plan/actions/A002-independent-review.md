@@ -36,7 +36,7 @@ enables: []
       terminal (the thresholds come from simulations)
 - [x] C-H fixed (2026-12-07, at the user's request: "fix the remaining
       review items C-H"); 8 with G; 5 as far as Go allows (said in D001)
-- [ ] A person makes a real key with a real mouse (`seedmix-sshkey`)
+- [ ] A person makes a real key (`seedmix-sshkey`; typing by default, and once with `-mouse` to try the page)
 - [ ] The user tags v0.1.0
 
 ## Findings (2026-12-03)

@@ -67,12 +67,15 @@ them from their own repositories instead, still checked against
 `go.sum`.
 
 ```sh
-seedmix-sshkey -f ~/.ssh/id_ed25519_bh3 -C bh3     # move the mouse on the local page it prints
-seedmix-sshkey -keys -f ~/.ssh/id_ed25519_bh3      # or type randomly in the terminal
+seedmix-sshkey -f ~/.ssh/id_ed25519_bh3 -C bh3          # type randomly until the bar fills, then Enter
+seedmix-sshkey -mouse -f ~/.ssh/id_ed25519_bh3 -C bh3   # or move the mouse on a local page
 ```
 
-1. Your movement (a page on 127.0.0.1) or typing, mixed with the OS's
-   randomness.
+1. Your typing (which keys, and when, to the nanosecond), or with
+   `-mouse` your movement on a page on 127.0.0.1, mixed with the OS's
+   randomness. Typing is the default: it works over SSH and anywhere
+   without a browser, and a terminal times keys far more finely than a
+   browser times the mouse.
 2. The key file written to `/dev/shm` (memory, never disk).
 3. `ssh-keygen -y` reads it back: OpenSSH itself checks the format.
 4. `ssh-keygen -p -a 100` asks for the passphrase and encrypts it. It

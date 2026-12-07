@@ -1,6 +1,7 @@
 // Command seedmix-sshkey makes an Ed25519 SSH key from the OS's randomness
-// mixed with the user's own: mouse movement on a local page, or random
-// typing with -keys (superplan D019, P025).
+// mixed with the user's own: random typing in the terminal, timed to the
+// nanosecond, or mouse movement on a local page with -mouse (superplan
+// D019, P025). ssh-keygen has no way to take either.
 //
 // ssh-keygen can't take outside randomness, so this tool makes the key
 // itself. An Ed25519 key is a 32-byte random seed, so a seed from seedmix
@@ -40,12 +41,12 @@ const purpose = "ssh/ed25519"
 func main() {
 	file := flag.String("f", "", "where to write the key, e.g. ~/.ssh/id_ed25519_bh3 (the .pub goes next to it)")
 	comment := flag.String("C", defaultComment(), "comment on the key")
-	keys := flag.Bool("keys", false, "collect random typing in the terminal instead of mouse movement")
+	mouse := flag.Bool("mouse", false, "collect mouse movement on a local page instead of random typing")
 	rounds := flag.Int("a", 100, "passphrase KDF rounds for ssh-keygen -p")
 	noPass := flag.Bool("no-passphrase", false, "leave the key without a passphrase (not recommended)")
 	tmp := flag.String("tmp", "/dev/shm", "a RAM-backed directory for the unencrypted key while ssh-keygen adds the passphrase")
 	flag.Usage = func() {
-		fmt.Fprintf(os.Stderr, "usage: seedmix-sshkey -f FILE [-C comment] [-keys] [-a rounds]\n\n")
+		fmt.Fprintf(os.Stderr, "usage: seedmix-sshkey -f FILE [-C comment] [-mouse] [-a rounds]\n\n")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -53,7 +54,7 @@ func main() {
 		flag.Usage()
 		os.Exit(2)
 	}
-	if err := run(*file, *comment, *keys, *rounds, *noPass, *tmp); err != nil {
+	if err := run(*file, *comment, !*mouse, *rounds, *noPass, *tmp); err != nil {
 		fmt.Fprintln(os.Stderr, "seedmix-sshkey:", err)
 		os.Exit(1)
 	}

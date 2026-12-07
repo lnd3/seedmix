@@ -170,6 +170,13 @@ The new pool also refreshes the device seed.
 
 ## Collectors
 
+The command-line tools (`seedmix-sshkey`, `seedmix-seed`) ask for typing
+by default and offer the mouse page with `-mouse` (the user, 2026-12-07:
+"Keys should be the default"): typing works over SSH and without a
+browser, and a terminal's nanosecond timing is a richer source than a
+browser's coarse clock. Products with their own web UI use the browser
+collector.
+
 All three hand raw events to the mixer. None of them decides anything.
 
 | Where | Input | Minimum |
@@ -232,7 +239,7 @@ hearth-serve, ephemnetd and cinder's relay have no user to ask.
   seedmix-seed | ssh SERVER 'umask 077; cat > /path/the/product/reads'
   ```
 
-  `cmd/seedmix-seed` collects movement (or typing with `-keys`) and
+  `cmd/seedmix-seed` collects typing (or movement with `-mouse`) and
   writes the seed to standard output, so it never touches the user's
   disk. The product loads it with `UnmarshalBinary` and stores it again,
   encrypted, after every derivation.

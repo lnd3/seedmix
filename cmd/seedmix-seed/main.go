@@ -1,11 +1,15 @@
-// Command seedmix-seed makes a device seed from the user's movement (or
-// typing with -keys), for a machine that has nobody to ask: hearth-serve,
+// Command seedmix-seed makes a device seed from the user's random typing
+// (or mouse movement with -mouse), for a machine that has nobody to ask:
+// hearth-serve,
 // ephemnetd, cinder's relay (D001, "Headless machines").
 //
 // The seed goes to standard output, so it can travel straight to the
 // server without touching this machine's disk:
 //
 //	seedmix-seed | ssh SERVER 'umask 077; cat > /path/the/product/reads'
+//
+// ssh starts at the same time and shares the terminal, so this suits key
+// logins; if ssh asks for a password, use -o FILE and copy it instead.
 //
 // The product loads it with DeviceSeed.UnmarshalBinary, and stores it again
 // (encrypted, as its other secrets) after every key it derives, since the
@@ -29,10 +33,10 @@ import (
 )
 
 func main() {
-	keys := flag.Bool("keys", false, "collect random typing in the terminal instead of mouse movement")
+	mouse := flag.Bool("mouse", false, "collect mouse movement on a local page instead of random typing")
 	out := flag.String("o", "", "write to this file (mode 0600, never replacing one) instead of standard output")
 	flag.Usage = func() {
-		fmt.Fprintf(os.Stderr, "usage: seedmix-seed [-keys] [-o FILE] | ssh SERVER 'umask 077; cat > SEEDFILE'\n\n")
+		fmt.Fprintf(os.Stderr, "usage: seedmix-seed [-mouse] [-o FILE] | ssh SERVER 'umask 077; cat > SEEDFILE'\n\n")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -40,7 +44,7 @@ func main() {
 		flag.Usage()
 		os.Exit(2)
 	}
-	if err := run(*keys, *out); err != nil {
+	if err := run(!*mouse, *out); err != nil {
 		fmt.Fprintln(os.Stderr, "seedmix-seed:", err)
 		os.Exit(1)
 	}
