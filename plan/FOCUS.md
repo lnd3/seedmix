@@ -7,20 +7,18 @@
 
 ## Active
 
-[[A002]] is closed out except the tag: three independent reviews, every
-finding fixed, and the user made real SSH keys with `seedmix-sshkey`
-(2026-12-07: bh2, bh3, github, rbserver1; all aes256-ctr/bcrypt).
+v0.1.0 is tagged (2026-12-08). [[A002]] is done: three reviews, every
+finding fixed, real keys made. `docs/SSH.md` is the SSH how-to.
 
 ---
 
 ## Blocked
 
-No product imports seedmix until the user tags v0.1.0.
+Nothing. Products may import seedmix v0.1.0.
 
 ---
 
 ## Next
 
-1. The user tags v0.1.0
-2. A person tries `term.Collect` and `collector.js` (a real terminal, a
+1. A person tries `term.Collect` and `collector.js` (a real terminal, a
    browser, a phone)

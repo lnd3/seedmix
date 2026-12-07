@@ -1,6 +1,6 @@
 # seedmix Plan Index
 
-*Last updated: 2026-12-07 15:10:48 UTC*
+*Last updated: 2026-12-08 00:24:47 UTC*
 
 Status: `IDEA` · `PLANNING` · `IN_PROGRESS` · `BLOCKED` · `DONE` · `DEFERRED` · `CANCELLED`
 
@@ -27,4 +27,4 @@ Status: `IDEA` · `PLANNING` · `IN_PROGRESS` · `BLOCKED` · `DONE` · `DEFERRE
 | ID | Title | Status | Design | Open Tasks |
 | --- | --- | --- | --- | --- |
 | [A001](actions/A001-the-package.md) | The package - Pool, Derive, DeviceSeed, seed-based key constructors, browser and terminal collectors | DONE | D001 | TBD |
-| [A002](actions/A002-independent-review.md) | An independent review of seedmix before the first product ships with it | IN_PROGRESS | D001 | TBD |
+| [A002](actions/A002-independent-review.md) | An independent review of seedmix before the first product ships with it | DONE | D001 | TBD |
