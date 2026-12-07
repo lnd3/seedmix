@@ -235,3 +235,7 @@ passphrases and 1000 rounds. Fixed:
 - 6: salt capped at 1 MiB as OpenBSD; 7: `~user/` paths refused;
 - 8: a failed sync removes the partial file.
 Left: 9 (bytes.Buffer growth copies), out of scope under the threat model.
+
+2026-12-07 - The user made real keys with seedmix-sshkey ("all keys
+done"): bh2, bh3, github and rbserver1, all written aes256-ctr/bcrypt.
+Only the v0.1.0 tag (the user's) remains.
