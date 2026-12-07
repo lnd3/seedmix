@@ -55,7 +55,16 @@ func Collect(in *os.File, out io.Writer, why string) (*seedmix.Input, error) {
 		}
 		switch err := pool.Ready(); err {
 		case nil:
-			fmt.Fprintf(out, "\r%s done\r\n", bar(1))
+			fmt.Fprintf(out, "\r%s done. Stop typing, then press Enter.\r\n", bar(1))
+			// Keys typed after the bar filled are still waiting in the
+			// terminal; the next prompt (a passphrase, the shell) would
+			// read them.
+			buf[0] = 0
+			for buf[0] != '\r' && buf[0] != '\n' && buf[0] != 3 {
+				if _, err := in.Read(buf); err != nil {
+					break
+				}
+			}
 			return pool.Sum()
 		case seedmix.ErrTooRegular:
 			fmt.Fprintf(out, "\r%s too regular: more different keys  ", bar(1))

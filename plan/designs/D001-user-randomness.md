@@ -94,23 +94,48 @@ rules this sits in.
 
 ## The mixer
 
-One function, versioned by its labels:
+Versioned by its labels. The exact bytes (pinned on 2026-12-07 after the
+second review; the known-answer tests in `broken_test.go` recompute each
+line by hand):
 
 ```
-pool    = SHA-512("seedmix-v1 events" || event_1 || event_2 || ...)   // the user's input, hashed as it arrives
-os      = 64 bytes from crypto/rand
-key     = HKDF-SHA-512(ikm = os || pool || device_seed,
-                       salt = "seedmix-v1",
-                       info = purpose || counter || time_ns,
-                       length = what the constructor needs)
+os          = 64 bytes from Go's own crypto/rand.Reader (rule 6)
+pool        = a finished Pool's SHA-512 (64 bytes)
+seed        = the device seed (64 bytes)
+u16, u64    = big-endian integers; || joins bytes
+
+NewDeviceSeed(pool):
+  seed      = HKDF-SHA-512(ikm  = os || pool,
+                           salt = "seedmix-v1 device seed", info = "", 64)
+  counter   = 0
+
+Derive(purpose, n, pool?, seed?):          at least one of pool, seed
+  ikm       = os
+              || (0x01 || pool   if given, else 0x00 || 64 zero bytes)
+              || (0x01 || seed   if given, else 0x00 || 64 zero bytes)
+  info      = "seedmix-v1 key" || 0x00
+              || u16(len(purpose)) || purpose
+              || u64(counter)                 // 0 without a seed
+              || u64(time_ns)                 // the wall clock
+  key       = HKDF-SHA-512(ikm, salt = "seedmix-v1", info, n)
+  then, with a seed: the ratchet below, with pool if given
+
+Ratchet (after every Derive with a seed; Refresh(pool) is the same with pool):
+  seed      = HKDF-SHA-512(ikm  = seed || fresh os || pool-if-given,
+                           salt = "seedmix-v1 ratchet", info = "", 64)
+  counter   = counter + 1
 ```
+
+The Pool's own hash ("seedmix-v1 events", the kind, then each event's
+values as u64s) isn't a stable format: no pool is ever reproduced, so it
+may change without a label bump. Everything above may not.
 
 - `purpose` names the key: `"persona/identity"`, `"notevault/device"`,
   `"hearth/root"`, …
 - `counter` is a per-device counter persisted with the device seed, and
   `time_ns` is the wall clock. Even with a completely broken OS source
   and a stolen device seed, no two derivations repeat.
-- `device_seed` is empty when creating the device seed itself.
+- The device seed is made by its own HKDF (above), not by Derive.
 
 ## The device seed (ephemeral and automatic keys)
 
@@ -171,6 +196,16 @@ All three hand raw events to the mixer. None of them decides anything.
   right; the second review showed it refused nearly everyone who draws
   loops, so it went (2026-12-07). Real mice and fingers still to try
   (`cmd/seedmix-sshkey` is the first real use).
+- **Slow movers wait** (second review, E). The 2000 px path is what
+  sets the pace: a few seconds of ordinary movement, but about a minute
+  at 30 px/s. The page keeps its progress bar moving and says "keep
+  moving". The collector itself waits for 3 s of movement, leaving the
+  backend's 2 s a margin after batching.
+- **Terminal keys** (second review, F): an escape sequence or a UTF-8
+  character is one key, capped at 16 bytes; a key that starts within
+  1 ms of the previous one (a paste) is hashed but not counted. After the
+  bar fills, the user presses Enter, and what they typed meanwhile is
+  dropped, so it can't reach the next prompt.
 - **The page shows** a progress bar and "Move your mouse (or finger)
   randomly over this box". It never shows the pool.
 - **Events travel only to the local backend** on the same origin, as a
@@ -191,8 +226,22 @@ hearth-serve, ephemnetd and cinder's relay have no user to ask.
   movement, and installed on the server.
 - **Their automatic keys** (TLS, ACME renewals) run on the server's OS
   randomness, mixed with a device seed made on the user's machine and
-  installed once. Where no seed is installed, the server says in its
-  log that it runs on OS randomness alone.
+  installed once:
+
+  ```
+  seedmix-seed | ssh SERVER 'umask 077; cat > /path/the/product/reads'
+  ```
+
+  `cmd/seedmix-seed` collects movement (or typing with `-keys`) and
+  writes the seed to standard output, so it never touches the user's
+  disk. The product loads it with `UnmarshalBinary` and stores it again,
+  encrypted, after every derivation.
+- **A seed may only come from `NewDeviceSeed`** (second review, C). A
+  product that makes the 64 bytes another way (from `crypto/rand`, say)
+  gets OS-only keys, and nothing can tell once the bytes look random. So
+  it's a rule for every product, checked in review.
+- Where no seed is installed, the server says in its log that it runs on
+  OS randomness alone.
 
 ## Where the code lives
 

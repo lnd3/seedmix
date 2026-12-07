@@ -64,7 +64,7 @@ func TestKnownAnswerMatchesTheDesign(t *testing.T) {
 	defer func() { now = old }()
 
 	pool := bytes.Repeat([]byte{0xAB}, PoolSize)
-	in := &Input{ok: true}
+	in := &Input{b: new([PoolSize]byte), ok: true}
 	copy(in.b[:], pool)
 	d := &DeviceSeed{counter: 7, ok: true}
 	copy(d.seed[:], bytes.Repeat([]byte{0xCD}, SeedSize))
@@ -94,5 +94,65 @@ func TestKnownAnswerMatchesTheDesign(t *testing.T) {
 	wantSeed, _ := hkdf.Key(sha512.New, ratchet, []byte("seedmix-v1 ratchet"), "", SeedSize)
 	if !bytes.Equal(d.seed[:], wantSeed) || d.counter != 8 {
 		t.Fatal("the ratchet differs from the design")
+	}
+}
+
+// Second review G: the rest of the construction, recomputed by hand: the
+// device seed, a derivation without the user's input, and Refresh. The OS
+// source gives zeros here.
+func TestKnownAnswerDeviceSeedAndRefresh(t *testing.T) {
+	at := time.Unix(1_800_000_000, 456)
+	old := now
+	now = func() time.Time { return at }
+	defer func() { now = old }()
+	zeros := make([]byte, 64)
+	pool := bytes.Repeat([]byte{0x5A}, PoolSize)
+	in := &Input{b: new([PoolSize]byte), ok: true}
+	copy(in.b[:], pool)
+
+	// NewDeviceSeed = HKDF-SHA-512(os || pool, salt "seedmix-v1 device seed", no info, 64)
+	d, err := NewDeviceSeed(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, _ := hkdf.Key(sha512.New, append(append([]byte{}, zeros...), pool...), []byte("seedmix-v1 device seed"), "", SeedSize)
+	if !bytes.Equal(d.seed[:], want) || d.counter != 0 {
+		t.Fatal("NewDeviceSeed differs from D001")
+	}
+
+	// Derive without input: ikm = os || 0x00 || 64 zeros || 0x01 || seed
+	seed0 := d.seed
+	got, err := Derive("hearth/acme", 32, nil, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ikm := append(append([]byte{}, zeros...), 0)
+	ikm = append(ikm, zeros...)
+	ikm = append(ikm, 1)
+	ikm = append(ikm, seed0[:]...)
+	info := []byte("seedmix-v1 key\x00")
+	info = binary.BigEndian.AppendUint16(info, uint16(len("hearth/acme")))
+	info = append(info, "hearth/acme"...)
+	info = binary.BigEndian.AppendUint64(info, 0)
+	info = binary.BigEndian.AppendUint64(info, uint64(at.UnixNano()))
+	wantKey, _ := hkdf.Key(sha512.New, ikm, []byte("seedmix-v1"), string(info), 32)
+	if !bytes.Equal(got, wantKey) {
+		t.Fatal("Derive without input differs from D001")
+	}
+	// ... and its ratchet has no pool: seed || os
+	wantSeed, _ := hkdf.Key(sha512.New, append(append([]byte{}, seed0[:]...), zeros...), []byte("seedmix-v1 ratchet"), "", SeedSize)
+	if !bytes.Equal(d.seed[:], wantSeed) || d.counter != 1 {
+		t.Fatal("the ratchet without input differs from D001")
+	}
+
+	// Refresh = the ratchet with the pool: seed || os || pool
+	seed1 := d.seed
+	if err := d.Refresh(in); err != nil {
+		t.Fatal(err)
+	}
+	r := append(append(append([]byte{}, seed1[:]...), zeros...), pool...)
+	wantSeed, _ = hkdf.Key(sha512.New, r, []byte("seedmix-v1 ratchet"), "", SeedSize)
+	if !bytes.Equal(d.seed[:], wantSeed) || d.counter != 2 {
+		t.Fatal("Refresh differs from D001")
 	}
 }

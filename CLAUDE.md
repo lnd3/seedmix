@@ -36,6 +36,10 @@ The user's rules (superplan P025):
   only inputs are the OS, the user and the device seed.
 - **Raw events are never kept or logged.** Hash them as they arrive,
   and wipe what was used.
-- **Changing the construction changes every product's keys.** Bump the
-  `seedmix-v1` labels, keep the known-answer test in step with D001,
-  and say so in the plan.
+- **Changing the construction changes every product's keys.** The
+  construction is D001's "The mixer" block: NewDeviceSeed, Derive and
+  the ratchet. Bump the `seedmix-v1` labels, keep the known-answer tests
+  in step with D001, and say so in the plan. The Pool's internal hash
+  isn't part of it (pools are never reproduced).
+- **A device seed only comes from `NewDeviceSeed`,** in a product or via
+  `cmd/seedmix-seed` for a server. Never 64 bytes from anywhere else.

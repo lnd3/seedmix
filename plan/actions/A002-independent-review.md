@@ -34,7 +34,10 @@ enables: []
       both)
 - [ ] A person tries the collectors with a real mouse, a finger and a
       terminal (the thresholds come from simulations)
-- [ ] C-H, and findings 5 (rest) and 8; then the user tags v0.1.0
+- [x] C-H fixed (2026-12-07, at the user's request: "fix the remaining
+      review items C-H"); 8 with G; 5 as far as Go allows (said in D001)
+- [ ] A person makes a real key with a real mouse (`seedmix-sshkey`)
+- [ ] The user tags v0.1.0
 
 ## Findings (2026-12-03)
 
@@ -172,3 +175,26 @@ partly; 8 open.
   no-input branch or Refresh; `Sum` hashes the key count, which changed
   meaning without a label bump (harmless: pools are never reproduced).
 - **H. Nit, open:** a copied `Input` (`cp := *in`) outlives `Wipe`.
+
+## C-H fixed (2026-12-07)
+
+- **C:** `UnmarshalBinary`'s doc, D001 and CLAUDE.md make it a rule: a
+  device seed only comes from `NewDeviceSeed`. The headless path is
+  `cmd/seedmix-seed`, which pipes a seed made from the user's movement
+  straight to the server. The local-page collection is now `page.Collect`,
+  shared by both tools.
+- **D:** a cancelled `collect` sends nothing more; every batch is wiped
+  whether it was sent, refused, cancelled or queued behind a failure
+  (checked in node).
+- **E:** the collector waits for 3 s (was 2.5), so the backend's 2 s has
+  about a second to spare; the cost for slow movers is said in D001.
+- **F:** a key is at most 16 bytes, so an unterminated ESC [ ends; a
+  UTF-8 character is one key; a key within 1 ms of the previous one (a
+  paste) is hashed but not counted. `term.Collect` drops what was typed
+  after the bar filled (an end-to-end run had sent it into ssh-keygen's
+  passphrase prompt).
+- **G and finding 8:** D001's mixer block now gives the exact bytes. New
+  known-answer tests cover NewDeviceSeed, Derive without input, its
+  ratchet, and Refresh. The Pool's hash is said not to be a stable format.
+- **H:** an Input's bytes sit behind a pointer, so a copy is wiped with
+  it.

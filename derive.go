@@ -78,6 +78,12 @@ func (d *DeviceSeed) MarshalBinary() ([]byte, error) {
 
 // UnmarshalBinary reads a stored seed. A seed of all zeros (a wiped or
 // blank store) is refused.
+//
+// Only load what MarshalBinary wrote for a seed from NewDeviceSeed: here,
+// or on the user's machine with cmd/seedmix-seed for a server nobody can
+// ask. Making the 64 bytes any other way (from crypto/rand, say) is
+// forbidden: every key would then come from OS randomness alone, which
+// seedmix can't detect once the bytes look random.
 func (d *DeviceSeed) UnmarshalBinary(b []byte) error {
 	if len(b) != len(seedMagic)+SeedSize+8 || string(b[:len(seedMagic)]) != seedMagic {
 		return errors.New("seedmix: not a device seed")

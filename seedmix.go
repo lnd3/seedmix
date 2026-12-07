@@ -66,6 +66,10 @@ const (
 	// keys. An arrow key (ESC [ A) counts as one key.
 	MinKeyDistinct = 10
 	MinKeyPairs    = 20
+	// MinKeyGap: a key that starts less than this after the previous one
+	// isn't counted (a paste, or a program typing); its bytes are still
+	// hashed. Nobody types two keys within a millisecond.
+	MinKeyGap = time.Millisecond
 
 	// MaxRepeatShare is the largest share of keys that may repeat the
 	// previous one: it refuses a held-down key. MaxPointerRepeatShare is
@@ -92,7 +96,12 @@ const (
 	escStart
 	escCSI
 	escSS3
+	inUTF8
 )
+
+// maxKeyBytes caps one key: an escape sequence that never ends is ended
+// here, so it can't hash without counting.
+const maxKeyBytes = 16
 
 // Pool collects one round of the user's input. It keeps only a running
 // SHA-512 and a few counters, never the raw events.
@@ -121,12 +130,16 @@ type Pool struct {
 	deltas         variety
 
 	// keys
-	esc      escState
-	escAcc   int64
-	prevKey  int64
-	haveKey  bool
-	keysSeen variety
-	pairs    variety
+	esc          escState
+	escAcc       int64
+	seqLen       int
+	utf8Left     int
+	keyStart     time.Duration // when the current key's first byte came
+	lastKeyStart time.Duration
+	prevKey      int64
+	haveKey      bool
+	keysSeen     variety
+	pairs        variety
 }
 
 // ErrNotEnough means the user should keep going.
@@ -230,7 +243,8 @@ func (p *Pool) AddPointer(x, y, t int64) error {
 
 // AddKey adds one byte read from a raw terminal, timed by this process's
 // clock. A key that sends several bytes (an arrow: ESC [ A; a function
-// key; Alt plus a key) counts as one keystroke; all its bytes are hashed.
+// key; Alt plus a key; a UTF-8 character such as å) counts as one
+// keystroke; all its bytes are hashed.
 func (p *Pool) AddKey(b byte) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -239,37 +253,70 @@ func (p *Pool) AddKey(b byte) error {
 	}
 	d := p.stamp()
 	p.write(int64(b), int64(d), p.clock().UnixNano())
-	switch p.esc {
-	case escNone:
-		if b == 0x1b {
-			p.esc = escStart
-			return nil
-		}
-		p.finishKey(int64(b))
-	case escStart:
-		switch b {
-		case '[':
-			p.esc, p.escAcc = escCSI, 0
-		case 'O':
-			p.esc = escSS3
-		default: // Alt plus a key
-			p.esc = escNone
-			p.finishKey(0x1b00 | int64(b))
-		}
-	case escCSI:
-		p.escAcc = p.escAcc*131 + int64(b)
-		if b >= 0x40 && b <= 0x7e { // the final byte
-			p.esc = escNone
-			p.finishKey(-1 - (p.escAcc & 0xffffffff))
-		}
-	case escSS3:
-		p.esc = escNone
-		p.finishKey(0x1b4f00 | int64(b))
-	}
+	p.keyByte(b, d)
 	return nil
 }
 
+func (p *Pool) keyByte(b byte, d time.Duration) {
+	if p.esc == inUTF8 && b&0xc0 != 0x80 {
+		// Not a continuation byte: the character ends, and b starts a key.
+		p.esc = escNone
+		p.finishKey(p.seqID())
+	}
+	if p.esc == escNone {
+		p.keyStart, p.seqLen, p.escAcc = d, 1, int64(b)
+		switch {
+		case b == 0x1b:
+			p.esc = escStart
+		case b >= 0xc2 && b <= 0xf4: // a UTF-8 lead byte
+			p.esc, p.utf8Left = inUTF8, 1
+			if b >= 0xe0 {
+				p.utf8Left++
+			}
+			if b >= 0xf0 {
+				p.utf8Left++
+			}
+		default:
+			p.finishKey(int64(b))
+		}
+		return
+	}
+	p.seqLen++
+	p.escAcc = p.escAcc*131 + int64(b)
+	end := p.seqLen >= maxKeyBytes
+	switch p.esc {
+	case escStart:
+		switch b {
+		case '[':
+			p.esc = escCSI
+		case 'O':
+			p.esc = escSS3
+		default: // Alt plus a key
+			end = true
+		}
+	case escCSI:
+		end = end || (b >= 0x40 && b <= 0x7e) // the final byte
+	case escSS3:
+		end = true
+	case inUTF8:
+		p.utf8Left--
+		end = end || p.utf8Left == 0
+	}
+	if end {
+		p.esc = escNone
+		p.finishKey(p.seqID())
+	}
+}
+
+// seqID names a multi-byte key, apart from every single byte.
+func (p *Pool) seqID() int64 { return -1 - (p.escAcc & 0x7fffffffffff) }
+
 func (p *Pool) finishKey(id int64) {
+	gap := p.keyStart - p.lastKeyStart
+	p.lastKeyStart = p.keyStart
+	if p.haveKey && gap < MinKeyGap {
+		return // a paste: hashed, not counted
+	}
 	if p.haveKey {
 		if id == p.prevKey {
 			p.repeats++
@@ -352,7 +399,7 @@ func (p *Pool) Sum() (*Input, error) {
 		return nil, err
 	}
 	p.write(int64(p.n))
-	in := &Input{ok: true}
+	in := &Input{b: new([PoolSize]byte), ok: true}
 	p.h.Sum(in.b[:0])
 	p.wipe()
 	return in, nil
@@ -377,7 +424,8 @@ func (p *Pool) wipe() {
 	p.firstT, p.lastT, p.path = 0, 0, 0
 	p.havePrev, p.prevX, p.prevY, p.prevDX, p.prevDY, p.haveDelta = false, 0, 0, 0, 0, false
 	p.anchorX, p.anchorY = 0, 0
-	p.esc, p.escAcc, p.prevKey, p.haveKey = escNone, 0, 0, false
+	p.esc, p.escAcc, p.seqLen, p.utf8Left, p.prevKey, p.haveKey = escNone, 0, 0, 0, 0, false
+	p.keyStart, p.lastKeyStart = 0, 0
 	p.done = true
 }
 
@@ -386,7 +434,7 @@ func (p *Pool) wipe() {
 // it. A wiped Input, or one not made by Sum, is refused.
 type Input struct {
 	mu sync.Mutex
-	b  [PoolSize]byte
+	b  *[PoolSize]byte // behind a pointer, so a copy of the Input is wiped with it
 	ok bool
 }
 
@@ -397,7 +445,9 @@ var ErrNoInput = errors.New("seedmix: the user's input is missing or wiped")
 func (in *Input) Wipe() {
 	in.mu.Lock()
 	defer in.mu.Unlock()
-	clear(in.b[:])
+	if in.b != nil {
+		clear(in.b[:])
+	}
 	in.ok = false
 }
 
@@ -407,10 +457,10 @@ func (in *Input) get(dst *[PoolSize]byte) error {
 	}
 	in.mu.Lock()
 	defer in.mu.Unlock()
-	if !in.ok || allZero(in.b[:]) {
+	if !in.ok || in.b == nil || allZero(in.b[:]) {
 		return ErrNoInput
 	}
-	*dst = in.b
+	*dst = *in.b
 	return nil
 }
 

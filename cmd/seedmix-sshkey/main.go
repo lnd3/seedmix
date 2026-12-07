@@ -31,6 +31,7 @@ import (
 	"strings"
 
 	"github.com/lnd3/seedmix"
+	"github.com/lnd3/seedmix/page"
 	"github.com/lnd3/seedmix/term"
 )
 
@@ -92,14 +93,8 @@ func run(file, comment string, keys bool, rounds int, noPass bool, tmp string) e
 	var err error
 	if keys {
 		in, err = term.Collect(os.Stdin, os.Stderr, "your SSH key")
-		if err == nil {
-			// Keys typed after the bar filled are still waiting in the
-			// terminal; ssh-keygen would read them as the passphrase.
-			fmt.Fprint(os.Stderr, "Stop typing, then press Enter.")
-			discardLine()
-		}
 	} else {
-		in, err = collectMouse(ctx, os.Stderr)
+		in, err = page.Collect(ctx, os.Stderr, "your SSH key")
 	}
 	if err != nil {
 		return err
@@ -175,17 +170,6 @@ func run(file, comment string, keys bool, rounds int, noPass bool, tmp string) e
 	fp, _ := exec.Command("ssh-keygen", "-l", "-f", file+".pub").Output()
 	fmt.Fprintf(os.Stderr, "\nWrote %s and %s.pub (cipher %s)\n%s", file, file, c, fp)
 	return nil
-}
-
-// discardLine reads and drops input up to the next Enter.
-func discardLine() {
-	var b [1]byte
-	for {
-		if n, err := os.Stdin.Read(b[:]); err != nil || (n == 1 && (b[0] == '\n' || b[0] == '\r')) {
-			b[0] = 0
-			return
-		}
-	}
 }
 
 func writeNew(path string, b []byte, mode os.FileMode) error {

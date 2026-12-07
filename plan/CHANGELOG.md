@@ -9,3 +9,4 @@ Format: `YYYY-MM-DD | ID | old_status → new_status | note`
 2026-12-03 | P001, D001, A001, A002 | → IN_PROGRESS / DONE / PLANNING | Seeded from superplan P025/D019; the package built and tested
 2026-12-04 | A002 | IN_PROGRESS | Findings 1-4 fixed (blank input, replaced reader, synthetic input, concurrency), plus 6, most of 7, part of 5 and 9
 2026-12-07 | A002 | IN_PROGRESS | Second review: 1-4 closed; A (loops refused) and B (DNS rebinding) fixed; C-H open. cmd/seedmix-sshkey added
+2026-12-07 | A002 | IN_PROGRESS | C-H fixed; cmd/seedmix-seed and page.Collect added; D001 pins the byte layout

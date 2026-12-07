@@ -22,7 +22,7 @@
   "use strict";
 
   const MIN_EVENTS = 256;
-  const MIN_SPAN_US = 2.5e6; // a little over the backend's 2 s, for the batching
+  const MIN_SPAN_US = 3e6;   // the backend wants 2 s on its own clock; batching costs some
   const MIN_PATH = 2000;
   const MAX_STEP = 150;      // as the backend: one jump isn't a long path
   const SEND_EVERY_MS = 250;
@@ -40,6 +40,7 @@
       let count = 0, path = 0, firstT = null, lastT = 0, prev = null;
       let sending = Promise.resolve();
       let finished = false;
+      let aborted = false;
       let timer = null;
 
       function progress() {
@@ -51,13 +52,21 @@
         if (!batch.length) return sending;
         const out = batch;
         batch = [];
+        // Every batch is wiped whatever happens: sent, refused, cancelled,
+        // or queued behind a send that failed.
         sending = sending.then(function () {
+          if (aborted) { wipe(out); return; }
           const body = out.slice();
           wipe(out);
-          return Promise.resolve(opts.send(body)).then(function (res) {
-            wipe(body);
-            if (res && res.ok === false) throw new Error("seedmix: the backend refused the events");
-          });
+          return Promise.resolve()
+            .then(function () { return opts.send(body); })
+            .then(function (res) {
+              if (res && res.ok === false) throw new Error("seedmix: the backend refused the events");
+            })
+            .finally(function () { wipe(body); });
+        }, function (err) {
+          wipe(out);
+          throw err;
         });
         return sending;
       }
@@ -71,6 +80,7 @@
 
       function fail(err) {
         if (finished) return;
+        aborted = true;
         stop();
         wipe(batch);
         reject(err);

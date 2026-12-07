@@ -291,6 +291,38 @@ func TestKeyRefusesPatterns(t *testing.T) {
 	}
 }
 
+// Second review F: a key that never ends, a paste, and UTF-8.
+func TestKeyEdgeCases(t *testing.T) {
+	p := keyPool(70 * time.Millisecond)
+	typeKeys(p, "åäö€")
+	if p.n != 4 {
+		t.Fatalf("four UTF-8 characters counted as %d keys", p.n)
+	}
+	p = keyPool(70 * time.Millisecond)
+	typeKeys(p, "\x1b["+strings.Repeat("1", 1000))
+	if p.n < 900 {
+		t.Fatalf("an unterminated escape swallowed the typing: %d keys", p.n)
+	}
+	p = keyPool(10 * time.Microsecond) // pasted: every byte within microseconds
+	typeKeys(p, randomTyping(300, 9))
+	if p.n != 1 {
+		t.Fatalf("a paste counted as %d keys", p.n)
+	}
+	if err := p.Ready(); err != ErrNotEnough {
+		t.Fatalf("a paste: %v", err)
+	}
+}
+
+// Second review H: a copy of an Input is wiped with it.
+func TestCopiedInputIsWipedToo(t *testing.T) {
+	in := readyPointerPool(t, 30)
+	cp := Input{b: in.b, ok: true} // what cp := *in copies
+	in.Wipe()
+	if _, err := Derive("x", 32, &cp, nil); err != ErrNoInput {
+		t.Fatalf("the copy survived Wipe: %v", err)
+	}
+}
+
 func browserBody(n int, seed int64, start int) string {
 	var sb strings.Builder
 	sb.WriteString("[")
