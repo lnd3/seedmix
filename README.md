@@ -70,8 +70,8 @@ them from their own repositories instead, still checked against
 `go.sum`.
 
 ```sh
-seedmix-sshkey -f ~/.ssh/id_ed25519_bh3 -C bh3          # type randomly until the bar fills, then Enter
-seedmix-sshkey -mouse -f ~/.ssh/id_ed25519_bh3 -C bh3   # or move the mouse on a local page
+seedmix-sshkey -f ~/.ssh/id2_ed25519_HOST -C HOST          # type randomly until the bar fills, then Enter
+seedmix-sshkey -mouse -f ~/.ssh/id2_ed25519_HOST -C HOST   # or move the mouse on a local page
 ```
 
 1. Your typing (which keys, and when, to the nanosecond), or with
