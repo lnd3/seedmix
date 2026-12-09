@@ -3,7 +3,8 @@
 The whole setup, start to finish: install the tools, make keys from your
 own typing, put them on a server, lock the server down, and unlock your
 keys once a day instead of once per shell. This is the setup used on
-7 December 2026 (OpenSSH 8.9 client, Ubuntu 22.04 servers).
+7 December 2026 (OpenSSH 8.9 client, Ubuntu 22.04 servers). Section 9
+covers Windows.
 
 The pieces:
 - **Your keys:** Ed25519, made by `seedmix-sshkey` from OS randomness mixed
@@ -222,7 +223,7 @@ tries it on the rest.
 
 - `ssh-add -l` lists what's loaded; `ssh-add -D` unloads everything now.
 - `$XDG_RUNTIME_DIR` (`/run/user/<uid>`) is readable by you only and is
-  cleared at shutdown.
+  cleared at shutdown. Windows doesn't have it: see section 9.
 - While a key is loaded, any program running as you can ask the agent to
   sign with it, but can't copy the key out. The 10-hour limit bounds that.
 
@@ -244,6 +245,78 @@ tries it on the rest.
 All of it owned by you (or root, on the server). sshd silently refuses
 key login when the home folder, `~/.ssh` or `authorized_keys` is writable
 by anyone else; `journalctl -u ssh` then shows "bad ownership or modes".
+
+## 9. Windows
+
+Windows has two separate OpenSSH installs, each with its own agent:
+
+- **Git Bash's** (`/usr/bin/ssh`): used by git in Git Bash and by bash
+  scripts. Set it up like Linux, with the changes below.
+- **Windows' own** (`C:\Windows\System32\OpenSSH`): used by PowerShell
+  and cmd.
+
+Both read the same `%USERPROFILE%\.ssh` folder, which is `~/.ssh` in Git
+Bash, so the keys and `config` are shared. Only the agents differ.
+
+**Install.** Install Go for Windows, then run section 1's commands in Git
+Bash. `go install` puts the tools in `%USERPROFILE%\go\bin`. Add this to
+`~/.bashrc`:
+
+```sh
+export PATH="$HOME/go/bin:$PATH"
+```
+
+**Make keys in a real console.** `seedmix-sshkey` times your typing, so
+it needs a console. Git Bash's own window (mintty) doesn't provide one
+to Windows programs. Run Git Bash inside Windows Terminal, or prefix the
+command with `winpty` in mintty:
+
+```sh
+winpty seedmix-sshkey -f ~/.ssh/id2_ed25519_HOST -C HOST
+```
+
+The same applies to anything else that asks for a passphrase or reads
+keys, such as `persona`.
+
+**Config.** Section 4 works unchanged. Check both ssh's offer the hybrid
+key exchange: run `ssh -Q kex | grep sntrup` in Git Bash, and
+`ssh -Q kex | findstr sntrup` in PowerShell. Both need OpenSSH 8.5 or
+newer; recent Git for Windows and Windows 11 have it.
+
+**The agent, Git Bash.** Section 7's snippet uses `$XDG_RUNTIME_DIR`,
+which Windows doesn't have. Put this in `~/.bashrc` instead:
+
+```sh
+# One ssh-agent shared by every Git Bash window; keys expire after 10 hours.
+export SSH_AUTH_SOCK="$HOME/.ssh/agent.sock"
+ssh-add -l >/dev/null 2>&1
+if [ $? -eq 2 ]; then        # 2 = no agent listening
+  rm -f "$SSH_AUTH_SOCK"
+  ssh-agent -a "$SSH_AUTH_SOCK" -t 10h >/dev/null
+fi
+```
+
+Write `$HOME`, not `~`: inside quotes the shell doesn't expand `~`.
+Git Bash emulates the socket with a file in `~/.ssh`. That file holds
+the agent's connection secret, so keep `~/.ssh` readable only by you,
+which is the default under your Windows profile.
+
+**The agent, PowerShell.** Windows' agent is a service. Start it once, as
+administrator, then add the keys as yourself:
+
+```powershell
+Get-Service ssh-agent | Set-Service -StartupType Automatic
+Start-Service ssh-agent
+ssh-add $env:USERPROFILE\.ssh\id2_ed25519_HOST
+```
+
+Unlike the Git Bash agent, it keeps added keys across reboots, stored
+encrypted for your Windows account, until you remove them with
+`ssh-add -D`. Use one agent or the other for a given key, not both.
+
+**Permissions.** chmod has no effect on Windows' access lists. Windows'
+ssh refuses keys that other accounts can read: see Troubleshooting for
+the `icacls` line.
 
 ## Troubleshooting
 
@@ -271,6 +344,11 @@ with Windows' access lists:
 ```powershell
 icacls $env:USERPROFILE\.ssh\id2_ed25519_HOST /inheritance:r /grant:r "$($env:USERNAME):(R)"
 ```
+
+**"unix_listener: cannot bind to path …/ssh-agent.sock: No such file or
+directory"**. The folder in `SSH_AUTH_SOCK` doesn't exist. Either `~`
+was written inside quotes (`"~/…"` isn't expanded; write `"$HOME/…"`),
+or `$XDG_RUNTIME_DIR` is empty, as on Windows and macOS. See section 9.
 
 **Every new shell asks for the passphrase again.** Each shell has its own
 agent. Check `echo $SSH_AUTH_SOCK` gives the same path in two shells; if
