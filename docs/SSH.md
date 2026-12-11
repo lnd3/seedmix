@@ -22,6 +22,11 @@ In the commands, replace `HOST` with your name for the server (as in
 
 ## 1. Install the tools
 
+Once seedmix is in hearth's catalog (after v0.1.0), `hearth install
+seedmix` gives you one command, `seedmix`: read `seedmix sshkey` for
+`seedmix-sshkey` and `seedmix seed` for `seedmix-seed` below. The
+names here are v0.1.0's.
+
 From your own checkout, with no module proxy or checksum service:
 
 ```sh

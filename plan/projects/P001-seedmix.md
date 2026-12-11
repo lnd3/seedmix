@@ -33,6 +33,8 @@ for this package rather than write their own.
 - [ ] The user reviews it, pushes, tags v0.1.0
 - [ ] [[A002]] An independent review of the code (the design asks for
       "reviewed once"), before the first product ships with it
+- [ ] [[A003]] seedmix as a hearth app: one `seedmix` command,
+      `build/build.sh`, published by hearth-cinderapps
 - [ ] The products adopt it (their own work, through superplan's
       steering): persona, notevault, cinder, hearth, EphemNet
 

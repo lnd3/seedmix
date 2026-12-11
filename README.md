@@ -31,8 +31,9 @@ eph, _ := seedmix.X25519("cinder/friend-code", nil, seed)
 | `DeviceSeed` | 64 bytes, made from movement once per device. It ratchets on every use; store it encrypted. A wiped or all-zero seed is refused. |
 | `CheckBrowserRequest`, `NewBrowserToken` | Refuse posts of events that anything but your own page could have made: another site, a rebound hostname, a missing token. |
 | `page.Collect` | Movement on a page served on 127.0.0.1, for command-line tools. |
-| `cmd/seedmix-sshkey` | An Ed25519 SSH key from seedmix; ssh-keygen checks the file and adds the passphrase. |
-| `cmd/seedmix-seed` | A device seed for a server nobody can ask, piped straight to it. |
+| `cmd/seedmix` | The tools in one program, the one hearth installs: `seedmix sshkey`, `seedmix seed`. |
+| `cmd/seedmix-sshkey` | `seedmix sshkey` under its own name: an Ed25519 SSH key from seedmix, with no ssh-keygen. |
+| `cmd/seedmix-seed` | `seedmix seed` under its own name: a device seed for a server nobody can ask, piped straight to it. |
 | `Ed25519`, `X25519`, `P256`, `MLKEM768`, `MLDSA65` (Go 1.27), `Secp256k1`, `AgeX25519`, `AgeHybrid` | Keys built from derived bytes. Go 1.26+ ignores random readers passed to `GenerateKey`. |
 | `CollectorJS` / `collector.js` | The browser collector: `await seedmix.collect(box, {send})` posts batches to your backend every 250 ms while the user moves. |
 | `term.Collect` | Random typing in a terminal, with a progress bar. |
@@ -48,19 +49,30 @@ go test -tags seedmix_brokenrand .         # with a zero OS source: the user's i
 
 ## SSH keys
 
-`seedmix-sshkey` makes an OpenSSH Ed25519 key without ssh-keygen. ssh-keygen
+`seedmix sshkey` makes an OpenSSH Ed25519 key without ssh-keygen. ssh-keygen
 can't take outside randomness: it draws the key's 32-byte seed from its own
 generator, fed only by the OS. Here every random byte in the file comes
 from seedmix: the seed, the passphrase salt and the file's check value.
 
 **Step by step, from install to a daily ssh-agent: [docs/SSH.md](docs/SSH.md).**
 
-Install from your own checkout, with no module proxy or checksum
-service involved:
+Install with hearth, like cinderapps'
+other products. It puts one command, `seedmix`, on your `PATH` and
+keeps it up to date:
+
+```sh
+hearth install seedmix
+hearth update seedmix      # later
+```
+
+Developers can build from their own checkout instead, with no module
+proxy or checksum service involved. That gives the same tools under
+their own names, `seedmix-sshkey` and `seedmix-seed`, as well as
+`seedmix` itself:
 
 ```sh
 cd ~/repos/seedmix && git pull
-GOPROXY=off go install ./cmd/seedmix-sshkey ./cmd/seedmix-seed   # into ~/go/bin
+GOPROXY=off go install ./cmd/seedmix ./cmd/seedmix-sshkey ./cmd/seedmix-seed   # into ~/go/bin
 ```
 
 `GOPROXY=off` makes Go use only the module cache; the dependencies
@@ -70,8 +82,8 @@ them from their own repositories instead, still checked against
 `go.sum`.
 
 ```sh
-seedmix-sshkey -f ~/.ssh/id2_ed25519_HOST -C HOST          # type randomly until the bar fills, then Enter
-seedmix-sshkey -mouse -f ~/.ssh/id2_ed25519_HOST -C HOST   # or move the mouse on a local page
+seedmix sshkey -f ~/.ssh/id2_ed25519_HOST -C HOST          # type randomly until the bar fills, then Enter
+seedmix sshkey -mouse -f ~/.ssh/id2_ed25519_HOST -C HOST   # or move the mouse on a local page
 ```
 
 1. Your typing (which keys, and when, to the nanosecond), or with
@@ -102,9 +114,19 @@ Eric Young's.
 ## A device seed for a server
 
 ```sh
-seedmix-seed | ssh SERVER 'umask 077; cat > /path/the/product/reads'
+seedmix seed | ssh SERVER 'umask 077; cat > /path/the/product/reads'
 ```
 
 The seed never touches this machine's disk. A device seed must only come
 from seedmix (`NewDeviceSeed`, or this tool): 64 bytes from anywhere else
 give keys from OS randomness alone.
+
+## Releases
+
+`build/build.sh` builds a release the way hearth takes it: one
+reproducible `.tar.gz` per platform, each holding `seedmix`, plus
+`release.json`. It refuses anything but a clean tree at a `vX.Y.Z` tag;
+`build/build.sh --snapshot` builds whatever is checked out as
+`v0.0.0-snapshot`. It only builds. hearth-cinderapps signs and publishes
+the release (`./release.sh publish seedmix vX.Y.Z` there), from a fresh
+clone of the pushed tag.

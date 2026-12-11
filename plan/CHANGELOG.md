@@ -15,3 +15,4 @@ Format: `YYYY-MM-DD | ID | old_status → new_status | note`
 2026-12-07 | A002 | IN_PROGRESS | third review: nothing important; minors 1-3 and nits 4-8 fixed
 2026-12-07 | A002 | IN_PROGRESS | real keys made by the user; only the v0.1.0 tag remains
 2026-12-08 | A002 | DONE | the user tagged v0.1.0; docs/SSH.md how-to written
+2026-12-11 | A003 | → IN_PROGRESS | superplan handover; seedmix as a hearth app: cmd/seedmix (one command) and build/build.sh done; the user's release steps remain

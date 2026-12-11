@@ -2,3 +2,5 @@
 *.out
 /seedmix-sshkey
 /seedmix-seed
+/seedmix
+/out/
