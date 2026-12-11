@@ -20,3 +20,4 @@ Format: `YYYY-MM-DD | ID | old_status → new_status | note`
 2026-12-11 | A003 | IN_PROGRESS | sshkey help no longer shows a server name or this machine's user@host (the user); v0.2.1 to publish instead of v0.2.0
 2026-12-11 | A003 | IN_PROGRESS | v0.2.1 tagged and pushed; builder key, products.conf and publish remain
 2026-12-11 | A003 | IN_PROGRESS | v0.2.0 published by the user; v0.2.1 to publish
+2026-12-11 | A003 | IN_PROGRESS | v0.2.1 published by the user; an install through hearth remains

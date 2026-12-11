@@ -57,7 +57,8 @@ hearth products or asking hearth for several bins.
 - [x] v0.2.0 published by the user (2026-12-11; hearth-cinderapps
       `state/seedmix-v0.2.0.published`)
 - [x] v0.2.1 tagged and pushed (3b5c872: the sshkey help fix)
-- [ ] `./release.sh publish seedmix v0.2.1` in hearth-cinderapps
+- [x] `./release.sh publish seedmix v0.2.1` in hearth-cinderapps (the
+      user, 2026-12-11; `hearth list` shows v0.2.1)
 - [ ] `hearth install seedmix` on a machine, then `seedmix sshkey -h`
 
 ## Log
@@ -77,3 +78,6 @@ prints `seedmix v0.2.1` and the clean help.
 
 2026-12-11 - v0.2.0 was already published by the user before the help
 fix; v0.2.1 follows it as an ordinary update.
+
+2026-12-11 - v0.2.1 published by the user. Left: install it with hearth
+and run it.
