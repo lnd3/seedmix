@@ -11,8 +11,8 @@
 (2026-12-11); it's now worked on directly here. `cmd/seedmix` (one
 command: `seedmix sshkey`, `seedmix seed`) and `build/build.sh` are
 done and checked. The rest is the user's: a builder key, the
-products.conf line, `./release.sh publish seedmix v0.2.1`. v0.2.0 is
-tagged and pushed (2026-12-11).
+products.conf line, `./release.sh publish seedmix v0.2.1`. v0.2.1 is
+tagged and pushed (2026-12-11; v0.2.0 is skipped).
 
 v0.1.0 is tagged (2026-12-08); [[A002]] is done. `docs/SSH.md` is the
 SSH how-to.

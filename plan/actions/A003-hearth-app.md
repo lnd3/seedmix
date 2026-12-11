@@ -70,3 +70,5 @@ hearth products or asking hearth for several bins.
 machine's user@host as the -C default. Now `~/.ssh/id_ed25519_HOST` and
 "(default: user@hostname)"; the comment is still user@host when -C isn't
 given.
+2026-12-11 - v0.2.1 tagged and pushed (at 3b5c872); a release build from it
+prints `seedmix v0.2.1` and the clean help. Publish v0.2.1, not v0.2.0.
