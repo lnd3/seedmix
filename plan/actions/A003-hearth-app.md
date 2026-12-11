@@ -49,13 +49,15 @@ hearth products or asking hearth for several bins.
       section; docs/SSH.md says how the hearth names map to v0.1.0's
 
 ### The user's steps
-- [ ] A builder key for seedmix, granted by cinderapps in persona
-- [ ] A `seedmix` line in hearth-cinderapps' `products.conf`:
-      `seedmix | git@github.com:lnd3/seedmix.git | build/build.sh {out} | - | <builder npub>`
+- [x] A builder key for seedmix, granted by cinderapps in persona
+- [x] A `seedmix` line in hearth-cinderapps' `products.conf` (public
+      source, https://github.com/lnd3/seedmix)
 - [x] Tag (v0.2.0: a new command) and push the tag (2026-12-11, at
       4479993; a release build from it prints `seedmix v0.2.0`)
-- [ ] `./release.sh publish seedmix v0.2.1` in hearth-cinderapps (not
-      v0.2.0: its sshkey help names a server)
+- [x] v0.2.0 published by the user (2026-12-11; hearth-cinderapps
+      `state/seedmix-v0.2.0.published`)
+- [x] v0.2.1 tagged and pushed (3b5c872: the sshkey help fix)
+- [ ] `./release.sh publish seedmix v0.2.1` in hearth-cinderapps
 - [ ] `hearth install seedmix` on a machine, then `seedmix sshkey -h`
 
 ## Log
@@ -71,4 +73,7 @@ machine's user@host as the -C default. Now `~/.ssh/id_ed25519_HOST` and
 "(default: user@hostname)"; the comment is still user@host when -C isn't
 given.
 2026-12-11 - v0.2.1 tagged and pushed (at 3b5c872); a release build from it
-prints `seedmix v0.2.1` and the clean help. Publish v0.2.1, not v0.2.0.
+prints `seedmix v0.2.1` and the clean help.
+
+2026-12-11 - v0.2.0 was already published by the user before the help
+fix; v0.2.1 follows it as an ordinary update.
