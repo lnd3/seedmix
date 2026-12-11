@@ -17,3 +17,4 @@ Format: `YYYY-MM-DD | ID | old_status → new_status | note`
 2026-12-08 | A002 | DONE | the user tagged v0.1.0; docs/SSH.md how-to written
 2026-12-11 | A003 | → IN_PROGRESS | superplan handover; seedmix as a hearth app: cmd/seedmix (one command) and build/build.sh done; the user's release steps remain
 2026-12-11 | A003 | IN_PROGRESS | v0.2.0 tagged and pushed; builder key, products.conf and publish remain
+2026-12-11 | A003 | IN_PROGRESS | sshkey help no longer shows a server name or this machine's user@host (the user); v0.2.1 to publish instead of v0.2.0

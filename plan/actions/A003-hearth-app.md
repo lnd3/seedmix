@@ -54,7 +54,8 @@ hearth products or asking hearth for several bins.
       `seedmix | git@github.com:lnd3/seedmix.git | build/build.sh {out} | - | <builder npub>`
 - [x] Tag (v0.2.0: a new command) and push the tag (2026-12-11, at
       4479993; a release build from it prints `seedmix v0.2.0`)
-- [ ] `./release.sh publish seedmix v0.2.0` in hearth-cinderapps
+- [ ] `./release.sh publish seedmix v0.2.1` in hearth-cinderapps (not
+      v0.2.0: its sshkey help names a server)
 - [ ] `hearth install seedmix` on a machine, then `seedmix sshkey -h`
 
 ## Log
@@ -63,3 +64,9 @@ hearth products or asking hearth for several bins.
 `build/build.sh` built and checked (snapshot builds reproducible).
 
 2026-12-11 - v0.2.0 tagged and pushed (the user: "push it and tag v0.2.0").
+
+2026-12-11 - The user: "remove all the user details in the help section".
+`seedmix sshkey -h` named a server in the -f example and printed this
+machine's user@host as the -C default. Now `~/.ssh/id_ed25519_HOST` and
+"(default: user@hostname)"; the comment is still user@host when -C isn't
+given.

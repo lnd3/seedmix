@@ -44,8 +44,8 @@ const purpose = "ssh/ed25519"
 // or "seedmix-sshkey".
 func Main(name string, args []string) int {
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
-	file := fs.String("f", "", "where to write the key, e.g. ~/.ssh/id_ed25519_bh3 (the .pub goes next to it)")
-	comment := fs.String("C", defaultComment(), "comment on the key")
+	file := fs.String("f", "", "where to write the key, e.g. ~/.ssh/id_ed25519_HOST (the .pub goes next to it)")
+	comment := fs.String("C", "", "comment on the key (default: user@hostname)")
 	mouse := fs.Bool("mouse", false, "collect mouse movement on a local page instead of random typing")
 	rounds := fs.Int("a", 100, "passphrase KDF rounds (bcrypt_pbkdf), as ssh-keygen -a")
 	noPass := fs.Bool("no-passphrase", false, "leave the key without a passphrase (not recommended)")
@@ -62,6 +62,11 @@ func Main(name string, args []string) int {
 	if *file == "" || fs.NArg() != 0 {
 		fs.Usage()
 		return 2
+	}
+	commentSet := false
+	fs.Visit(func(f *flag.Flag) { commentSet = commentSet || f.Name == "C" })
+	if !commentSet { // computed here, so -h never shows this machine's names
+		*comment = defaultComment()
 	}
 	if err := run(*file, *comment, !*mouse, *rounds, *noPass); err != nil {
 		fmt.Fprintf(os.Stderr, "%s: %v\n", name, err)
