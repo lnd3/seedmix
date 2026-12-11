@@ -52,7 +52,8 @@ hearth products or asking hearth for several bins.
 - [ ] A builder key for seedmix, granted by cinderapps in persona
 - [ ] A `seedmix` line in hearth-cinderapps' `products.conf`:
       `seedmix | git@github.com:lnd3/seedmix.git | build/build.sh {out} | - | <builder npub>`
-- [ ] Tag (v0.2.0: a new command) and push the tag
+- [x] Tag (v0.2.0: a new command) and push the tag (2026-12-11, at
+      4479993; a release build from it prints `seedmix v0.2.0`)
 - [ ] `./release.sh publish seedmix v0.2.0` in hearth-cinderapps
 - [ ] `hearth install seedmix` on a machine, then `seedmix sshkey -h`
 
@@ -60,3 +61,5 @@ hearth products or asking hearth for several bins.
 
 2026-12-11 - Created from superplan's handover. `cmd/seedmix` and
 `build/build.sh` built and checked (snapshot builds reproducible).
+
+2026-12-11 - v0.2.0 tagged and pushed (the user: "push it and tag v0.2.0").
