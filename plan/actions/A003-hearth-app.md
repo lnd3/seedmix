@@ -1,7 +1,7 @@
 ---
 id: A003
 title: seedmix as a hearth app - one `seedmix` command, a reproducible build, published by hearth-cinderapps
-status: IN_PROGRESS
+status: DONE
 priority: HIGH
 priority_drivers:
   - improves_active
@@ -59,7 +59,9 @@ hearth products or asking hearth for several bins.
 - [x] v0.2.1 tagged and pushed (3b5c872: the sshkey help fix)
 - [x] `./release.sh publish seedmix v0.2.1` in hearth-cinderapps (the
       user, 2026-12-11; `hearth list` shows v0.2.1)
-- [ ] `hearth install seedmix` on a machine, then `seedmix sshkey -h`
+- [x] `hearth install seedmix` on a machine, then `seedmix sshkey -h`
+      (2026-12-11: installed by the user; the launcher runs v0.2.1, help
+      is clean; `hearth verify-build seedmix` reproduced all 9 archives)
 
 ## Log
 
@@ -81,3 +83,7 @@ fix; v0.2.1 follows it as an ordinary update.
 
 2026-12-11 - v0.2.1 published by the user. Left: install it with hearth
 and run it.
+
+2026-12-11 - Installed through hearth by the user; `seedmix version`,
+`seedmix sshkey -h` and `seedmix help` checked, and `hearth verify-build
+seedmix` rebuilt all 9 archives byte for byte. Done.

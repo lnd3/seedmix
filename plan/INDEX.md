@@ -1,6 +1,6 @@
 # seedmix Plan Index
 
-*Last updated: 2026-12-11 23:05:00 UTC*
+*Last updated: 2026-12-11 23:07:59 UTC*
 
 Status: `IDEA` · `PLANNING` · `IN_PROGRESS` · `BLOCKED` · `DONE` · `DEFERRED` · `CANCELLED`
 
@@ -28,4 +28,4 @@ Status: `IDEA` · `PLANNING` · `IN_PROGRESS` · `BLOCKED` · `DONE` · `DEFERRE
 | --- | --- | --- | --- | --- |
 | [A001](actions/A001-the-package.md) | The package - Pool, Derive, DeviceSeed, seed-based key constructors, browser and terminal collectors | DONE | D001 | TBD |
 | [A002](actions/A002-independent-review.md) | An independent review of seedmix before the first product ships with it | DONE | D001 | TBD |
-| [A003](actions/A003-hearth-app.md) | seedmix as a hearth app - one `seedmix` command, a reproducible build, published by hearth-cinderapps | IN_PROGRESS | D001 | TBD |
+| [A003](actions/A003-hearth-app.md) | seedmix as a hearth app - one `seedmix` command, a reproducible build, published by hearth-cinderapps | DONE | D001 | TBD |

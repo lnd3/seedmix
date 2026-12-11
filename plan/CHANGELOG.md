@@ -21,3 +21,4 @@ Format: `YYYY-MM-DD | ID | old_status → new_status | note`
 2026-12-11 | A003 | IN_PROGRESS | v0.2.1 tagged and pushed; builder key, products.conf and publish remain
 2026-12-11 | A003 | IN_PROGRESS | v0.2.0 published by the user; v0.2.1 to publish
 2026-12-11 | A003 | IN_PROGRESS | v0.2.1 published by the user; an install through hearth remains
+2026-12-11 | A003 | IN_PROGRESS → DONE | installed through hearth; verify-build reproduced all 9 archives
