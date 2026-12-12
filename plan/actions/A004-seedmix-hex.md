@@ -40,8 +40,12 @@ Decisions:
       limits
 - [x] `seedmix help` lists it; README section
 - [ ] A person runs `seedmix hex 32` in a real terminal
-- [ ] Released (v0.3.0) and published through hearth
+- [x] v0.3.0 tagged and pushed (2026-12-12, at 8f531ff; a release
+      build from it prints `seedmix v0.3.0` and lists hex)
+- [ ] `./release.sh publish seedmix v0.3.0` in hearth-cinderapps
 
 ## Log
 
 2026-12-12 - Created and built at the user's request.
+
+2026-12-12 - v0.3.0 tagged and pushed (the user: "push and tag v0.3.0").

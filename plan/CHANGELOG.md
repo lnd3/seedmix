@@ -23,3 +23,4 @@ Format: `YYYY-MM-DD | ID | old_status → new_status | note`
 2026-12-11 | A003 | IN_PROGRESS | v0.2.1 published by the user; an install through hearth remains
 2026-12-11 | A003 | IN_PROGRESS → DONE | installed through hearth; verify-build reproduced all 9 archives
 2026-12-12 | A004 | → IN_PROGRESS | seedmix hex built and tested (the user); a real-terminal run and v0.3.0 remain
+2026-12-12 | A004 | IN_PROGRESS | v0.3.0 tagged and pushed; publish and a real-terminal run remain
