@@ -42,10 +42,15 @@ Decisions:
 - [ ] A person runs `seedmix hex 32` in a real terminal
 - [x] v0.3.0 tagged and pushed (2026-12-12, at 8f531ff; a release
       build from it prints `seedmix v0.3.0` and lists hex)
-- [ ] `./release.sh publish seedmix v0.3.0` in hearth-cinderapps
+- [x] `./release.sh publish seedmix v0.3.0` in hearth-cinderapps (the
+      user, 2026-12-12); `hearth verify-build` reproduced all 9 archives
 
 ## Log
 
 2026-12-12 - Created and built at the user's request.
 
 2026-12-12 - v0.3.0 tagged and pushed (the user: "push and tag v0.3.0").
+
+2026-12-12 - v0.3.0 published by the user and reproduced by verify-build.
+The catalog summary didn't mention hex; build/build.sh says so from the
+next release.

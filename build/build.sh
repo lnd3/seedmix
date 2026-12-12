@@ -99,7 +99,7 @@ done
     printf '    {"platform": "%s", "name": "%s"}%s\n' "${files[i]}" "${files[i+1]}" "$sep"
   done
   printf '  ],\n'
-  printf '  "summary": "SSH keys and server seeds from the OS'"'"'s randomness mixed with your own typing or mouse movement."\n'
+  printf '  "summary": "SSH keys, server seeds and random hex strings from the OS'"'"'s randomness mixed with your own typing or mouse movement."\n'
   printf '}\n'
 } > "$out/release.json"
 echo "wrote $out/release.json ($version)" >&2

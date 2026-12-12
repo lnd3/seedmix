@@ -8,8 +8,7 @@
 ## Active
 
 [[A004]]: `seedmix hex BYTES` (random hex strings) is built and tested;
-v0.3.0 is tagged and pushed. Left: `./release.sh publish seedmix
-v0.3.0`, and a run in a real terminal.
+v0.3.0 is published and reproduced. Left: a run in a real terminal.
 
 seedmix is a hearth app: `hearth install seedmix` gives one command,
 `seedmix` (`sshkey`, `seed`). v0.2.1 is published and reproduced by
