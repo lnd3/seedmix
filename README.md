@@ -31,7 +31,7 @@ eph, _ := seedmix.X25519("cinder/friend-code", nil, seed)
 | `DeviceSeed` | 64 bytes, made from movement once per device. It ratchets on every use; store it encrypted. A wiped or all-zero seed is refused. |
 | `CheckBrowserRequest`, `NewBrowserToken` | Refuse posts of events that anything but your own page could have made: another site, a rebound hostname, a missing token. |
 | `page.Collect` | Movement on a page served on 127.0.0.1, for command-line tools. |
-| `cmd/seedmix` | The tools in one program, the one hearth installs: `seedmix sshkey`, `seedmix seed`. |
+| `cmd/seedmix` | The tools in one program, the one hearth installs: `seedmix sshkey`, `seedmix seed`, `seedmix hex`. |
 | `cmd/seedmix-sshkey` | `seedmix sshkey` under its own name: an Ed25519 SSH key from seedmix, with no ssh-keygen. |
 | `cmd/seedmix-seed` | `seedmix seed` under its own name: a device seed for a server nobody can ask, piped straight to it. |
 | `Ed25519`, `X25519`, `P256`, `MLKEM768`, `MLDSA65` (Go 1.27), `Secp256k1`, `AgeX25519`, `AgeHybrid` | Keys built from derived bytes. Go 1.26+ ignores random readers passed to `GenerateKey`. |
@@ -120,6 +120,22 @@ seedmix seed | ssh SERVER 'umask 077; cat > /path/the/product/reads'
 The seed never touches this machine's disk. A device seed must only come
 from seedmix (`NewDeviceSeed`, or this tool): 64 bytes from anywhere else
 give keys from OS randomness alone.
+
+## Random hex strings
+
+```sh
+seedmix hex 32          # one string of 32 bytes: 64 hex characters
+seedmix hex -n 5 16     # five strings of 16 bytes, from one round of typing
+seedmix hex -mouse 32   # mouse movement on a local page instead of typing
+```
+
+For passwords, tokens and test keys. The length is in bytes, as with
+`openssl rand -hex`. It asks for typing every time, because long-lived
+secrets come from a fresh ask, never from a stored device seed. Each
+string is its own `Derive`, with fresh OS randomness, so strings from one
+round of typing are still independent. They go to standard output, one
+per line; the prompts go to standard error, so `seedmix hex 32 > file`
+and `TOKEN=$(seedmix hex 32)` work.
 
 ## Releases
 

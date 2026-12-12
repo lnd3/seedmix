@@ -35,6 +35,7 @@ for this package rather than write their own.
       "reviewed once"), before the first product ships with it
 - [x] [[A003]] seedmix as a hearth app: one `seedmix` command,
       `build/build.sh`, published by hearth-cinderapps (v0.2.1, 2026-12-11)
+- [ ] [[A004]] `seedmix hex`: random hex strings of a chosen length
 - [ ] The products adopt it (their own work, through superplan's
       steering): persona, notevault, cinder, hearth, EphemNet
 

@@ -7,6 +7,9 @@
 
 ## Active
 
+[[A004]]: `seedmix hex BYTES` (random hex strings) is built and tested;
+a run in a real terminal and the v0.3.0 release remain.
+
 seedmix is a hearth app: `hearth install seedmix` gives one command,
 `seedmix` (`sshkey`, `seed`). v0.2.1 is published and reproduced by
 `hearth verify-build` ([[A003]] done, 2026-12-11). superplan handed
