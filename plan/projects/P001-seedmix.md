@@ -30,9 +30,10 @@ for this package rather than write their own.
 
 - [x] [[A001]] The package: Pool, Derive, DeviceSeed, key constructors,
       the collectors, tests (2026-12-03)
-- [ ] The user reviews it, pushes, tags v0.1.0
-- [ ] [[A002]] An independent review of the code (the design asks for
-      "reviewed once"), before the first product ships with it
+- [x] The user reviews it, pushes, tags v0.1.0 (2026-12-08)
+- [x] [[A002]] An independent review of the code (the design asks for
+      "reviewed once"), before the first product ships with it (three
+      reviews, 2026-12-03 to 12-07)
 - [x] [[A003]] seedmix as a hearth app: one `seedmix` command,
       `build/build.sh`, published by hearth-cinderapps (v0.2.1, 2026-12-11)
 - [ ] [[A004]] `seedmix hex`: random hex strings of a chosen length
@@ -43,3 +44,8 @@ for this package rather than write their own.
 
 2026-12-03 - Created at the user's request ("seedmix is fine, see
 ../seedmix"); A001 built from superplan's session.
+
+2026-12-11 - superplan handed seedmix over; A003 made it a hearth app
+(one `seedmix` command, build/build.sh; v0.2.0 and v0.2.1 published).
+
+2026-12-12 - A004: `seedmix hex`, released and published as v0.3.0.
