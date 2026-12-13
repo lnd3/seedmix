@@ -32,9 +32,9 @@ hasn't changed since (v0.2-v0.3 only added commands).
 
 ## Waiting on others
 
-- superplan's outbox holds `persona-recommendation-20261211T221914Z.md`
-  (derive key roles, one-parent grant tree, attestations off the tree),
-  written from this repo at the user's request and not committed there.
+- persona took up `persona-recommendation-20261211T221914Z` (written
+  from here, 2026-12-11): D003 §1 amended 2026-12-12, built in persona's
+  A023. Nothing left for seedmix.
 - The handover file `seedmix-todo-20261211T220000Z.md` is consumed;
   moving it to superplan's archive is superplan's call.
 - A public attestation of v0.2.1/v0.3.0 needs the user's main persona
