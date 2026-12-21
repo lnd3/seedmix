@@ -140,9 +140,22 @@ and `TOKEN=$(seedmix hex 32)` work.
 ## Releases
 
 `build/build.sh` builds a release the way hearth takes it: one
-reproducible `.tar.gz` per platform, each holding `seedmix`, plus
+reproducible `.tar.gz` per platform, each holding `seedmix` and
+`RELEASES.md` (the release notes), plus
 `release.json`. It refuses anything but a clean tree at a `vX.Y.Z` tag;
 `build/build.sh --snapshot` builds whatever is checked out as
 `v0.0.0-snapshot`. It only builds. hearth-cinderapps signs and publishes
 the release (`./release.sh publish seedmix vX.Y.Z` there), from a fresh
 clone of the pushed tag.
+
+**Before every tag, add the release to `RELEASES.md`** (newest first).
+Write it for the people who use seedmix: what's new, what's fixed, and
+what they must do. Then read the new section once more for anything
+that mustn't be published:
+- secrets, test keys included;
+- hosts, ports and paths;
+- personal details;
+- how a security issue could be exploited;
+- internal plan IDs and notes;
+- quotes.
+Write each line fresh rather than copying commit messages or plan logs.

@@ -46,3 +46,8 @@ The user's rules (superplan P025):
   isn't part of it (pools are never reproduced).
 - **A device seed only comes from `NewDeviceSeed`,** in a product or via
   `cmd/seedmix-seed` for a server. Never 64 bytes from anywhere else.
+
+## Releases
+
+Before tagging a release, add its section to `RELEASES.md` and read it
+for anything that mustn't be published (README, "Releases").

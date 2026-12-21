@@ -84,9 +84,12 @@ for p in "${platforms[@]}"; do
       -ldflags "-s -w -buildid= -X main.version=$version" -o "$work/$p/$exe" ./cmd/seedmix
   chmod 0755 "$work/$p/$exe"
   touch -d "@$SOURCE_DATE_EPOCH" "$work/$p/$exe"
+  # The release notes ship in every archive, next to the program.
+  install -m 0644 RELEASES.md "$work/$p/RELEASES.md"
+  touch -d "@$SOURCE_DATE_EPOCH" "$work/$p/RELEASES.md"
   name=$product-$p.tar.gz
   tar -C "$work/$p" --sort=name --owner=0 --group=0 --numeric-owner \
-      --mtime="@$SOURCE_DATE_EPOCH" --format=gnu -cf - "$exe" | gzip -n -9 > "$out/$name"
+      --mtime="@$SOURCE_DATE_EPOCH" --format=gnu -cf - "$exe" RELEASES.md | gzip -n -9 > "$out/$name"
   files+=("$p" "$name")
   echo "built $p" >&2
 done

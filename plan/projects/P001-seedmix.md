@@ -49,3 +49,10 @@ for this package rather than write their own.
 (one `seedmix` command, build/build.sh; v0.2.0 and v0.2.1 published).
 
 2026-12-12 - A004: `seedmix hex`, released and published as v0.3.0.
+
+2026-12-21 - Release notes: `RELEASES.md` for every release, shipped in
+each archive by `build/build.sh` (two builds identical); before every
+tag, the new section is written and read for anything that mustn't be
+published (README, "Releases"). From superplan's steering
+(seedmix-todo-20261221T130000Z, T140000Z), done from superplan's
+session at the user's request. First shipped in v0.3.1.
