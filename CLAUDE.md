@@ -51,3 +51,10 @@ The user's rules (superplan P025):
 
 Before tagging a release, add its section to `RELEASES.md` and read it
 for anything that mustn't be published (README, "Releases").
+
+## Parked (plan/FOCUS.md)
+
+`plan/FOCUS.md` is rewritten each session, but its `## Parked` section
+is carried over as it stands. On "park it", add the thread there (next
+step, open question, blocker); remove an entry only when it is picked
+up or the user drops it. bridge's Parked list reads this section.
