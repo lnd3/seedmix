@@ -68,3 +68,13 @@ up (action, design, project) for what that changes. A line written at
 the time says what happened and why; one written later says what is
 remembered. The full rule: lplan's `WORKFLOW.md`, "Bubbling Up"
 (`~/repos/superplan/deps/lplan/WORKFLOW.md`).
+
+## Steering, at session start
+
+superplan steers this repo with plain files. At the start of a session,
+list `~/repos/superplan/steering/outbox/<repo>-*.md` (this repo's name,
+any case) and read those with `status: PENDING`. Bring them to the
+user: they are planning input, so start no work from them until the
+user says so. Answer through superplan's inbox, naming the note's full
+file name, so the reply is found under it. superplan never edits a
+published note; a correction comes as a new note with `supersedes:`.
