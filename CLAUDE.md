@@ -58,3 +58,13 @@ for anything that mustn't be published (README, "Releases").
 is carried over as it stands. On "park it", add the thread there (next
 step, open question, blocker); remove an entry only when it is picked
 up or the user drops it. bridge's Parked list reads this section.
+
+## Plan upkeep, during the work
+
+Update `plan/` as things happen, not at the end of the session: a Log
+line in the action right after a decision, a finished task, a blocker,
+or a turn into unplanned work. When something finishes, check one level
+up (action, design, project) for what that changes. A line written at
+the time says what happened and why; one written later says what is
+remembered. The full rule: lplan's `WORKFLOW.md`, "Bubbling Up"
+(`~/repos/superplan/deps/lplan/WORKFLOW.md`).
